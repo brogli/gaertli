@@ -31,6 +31,12 @@ describe('previewSide', () => {
     expect(shown.textContent).toContain('x')
   })
 
+  it('leaves a tag inside a quoted attribute value alone', () => {
+    const shown = render('<div title="a <b> c">x</div>\n')
+    expect(shown.querySelector('div')?.getAttribute('title')).toBe('a <b> c')
+    expect(shown.textContent).toBe('x')
+  })
+
   it('keeps a code block language and a table cell alignment without class or style', () => {
     const shown = render('```js\nx\n```\n\n| x |\n|:-:|\n| 1 |\n')
     expect(shown.querySelector('code')?.getAttribute('data-lang')).toBe('js')

@@ -60,12 +60,14 @@ function lineSpan([start, end]: [number, number], src: string[]): string {
 
 // writeLines gives an html_block its lines in every opening tag, as
 // data-html-lines: the first tag can sit in a comment or belong to an element
-// the sanitizer drops.
+// the sanitizer drops. A tag is matched through its quoted attribute values,
+// so a '<b' inside one is left alone. (A fragment cannot be parsed: HTML may
+// span blocks.)
 function writeLines(token: Token, lines: string): void {
   if (token.type === 'html_block')
     token.content = token.content.replace(
-      /<([a-z][a-z0-9-]*)(?=[\s/>])/gi,
-      `<$1 data-html-lines="${lines}"`,
+      /<([a-z][a-z0-9-]*)(?=[\s/>])((?:"[^"]*"|'[^']*'|[^>"'])*)/gi,
+      `<$1 data-html-lines="${lines}"$2`,
     )
   else token.attrSet('data-lines', lines)
 }
