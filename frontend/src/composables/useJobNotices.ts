@@ -45,8 +45,7 @@ export function useJobNotices(actions: JobNoticeActions): void {
   const refs = useBranchesStore()
   const { show, clear } = useNotices()
   const t = i18n.global.t
-  // lastKeptTags is the kept tags the last ended fetch named, joined: a
-  // tag stays kept until the user acts, so each auto-fetch names it again.
+  // lastKeptTags is the kept tags the last ended fetch named, joined.
   let lastKeptTags = ''
 
   jobs.$onAction(({ name, args }) => {

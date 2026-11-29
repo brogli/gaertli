@@ -54,7 +54,7 @@ const upToDate = {
   commits: 0,
 }
 
-// keptTagsFetchJob is a fetch that ended done, keeping local tags tags the
+// keptTagsFetchJob is a fetch that ended done, keeping local tags the
 // remote has on other commits.
 function keptTagsFetchJob(id: string, tags: string[]): JobInfo {
   return jobFixture({

@@ -185,7 +185,7 @@ func TestClassifyDirtyIntegrateReclassifiesRebaseAndMergeRefusals(t *testing.T) 
 // fast-forward pull.
 func TestPullReclassifiesAFastForwardBlockedByLocalChangesAsDirtyWorktree(t *testing.T) {
 	t.Parallel()
-	repo, origin := pullMergeFixture(t)
+	repo, origin := trackedOriginFixture(t)
 	remoteAppendCommit(t, origin, "seed.txt", "upstream change\n", "upstream commit")
 	writeFile(t, repo.Dir, "seed.txt", "local uncommitted change\n") // unstaged, not committed: still a pure fast-forward
 
@@ -205,7 +205,7 @@ func TestPullReclassifiesAFastForwardBlockedByLocalChangesAsDirtyWorktree(t *tes
 
 func TestPullWithStashStashesIntegratesAndPopsBackOnSuccess(t *testing.T) {
 	t.Parallel()
-	repo, origin := pullMergeFixture(t)
+	repo, origin := trackedOriginFixture(t)
 	gittest.Commit(t, repo.Dir, "other.txt", "original\n", "add other.txt")
 	gittest.Run(t, repo.Dir, "push", "origin", "master")
 	upstreamTip := remoteAppendCommit(t, origin, "seed.txt", "upstream change\n", "upstream commit")
@@ -231,7 +231,7 @@ func TestPullWithStashStashesIntegratesAndPopsBackOnSuccess(t *testing.T) {
 // user's own stash.
 func TestPullWithStashSkipsThePopWhenThereIsNothingToStash(t *testing.T) {
 	t.Parallel()
-	repo, origin := pullMergeFixture(t)
+	repo, origin := trackedOriginFixture(t)
 	gittest.Commit(t, repo.Dir, "other.txt", "original\n", "add other.txt")
 	gittest.Run(t, repo.Dir, "push", "origin", "master")
 	upstreamTip := remoteAppendCommit(t, origin, "seed.txt", "upstream change\n", "upstream commit")
@@ -260,7 +260,7 @@ func TestPullWithStashSkipsThePopWhenThereIsNothingToStash(t *testing.T) {
 // PullWithStash stashes out of the way first.
 func pullWithStashConflictFixture(t *testing.T) (repo *gittest.Repo, origin string) {
 	t.Helper()
-	repo, origin = pullMergeFixture(t)
+	repo, origin = trackedOriginFixture(t)
 	gittest.Commit(t, repo.Dir, "other.txt", "original\n", "add other.txt")
 	gittest.Run(t, repo.Dir, "push", "origin", "master")
 	remoteAppendCommit(t, origin, "seed.txt", "upstream change\n", "upstream commit")
@@ -472,7 +472,7 @@ func headParents(t *testing.T, dir string) []string {
 
 func TestPullMergeWithPullFFFalseMakesAMergeCommitWhenBehind(t *testing.T) {
 	t.Parallel()
-	repo, origin := pullMergeFixture(t)
+	repo, origin := trackedOriginFixture(t)
 	gittest.Run(t, repo.Dir, "config", "pull.ff", "false")
 	upstreamTip := remoteAppendCommit(t, origin, "upstream.txt", "u", "upstream commit")
 
@@ -486,7 +486,7 @@ func TestPullMergeWithPullFFFalseMakesAMergeCommitWhenBehind(t *testing.T) {
 
 func TestPullMergeWithPullFFTrueFastForwardsDespiteMergeFFFalse(t *testing.T) {
 	t.Parallel()
-	repo, origin := pullMergeFixture(t)
+	repo, origin := trackedOriginFixture(t)
 	gittest.Run(t, repo.Dir, "config", "pull.ff", "true")
 	gittest.Run(t, repo.Dir, "config", "merge.ff", "false")
 	upstreamTip := remoteAppendCommit(t, origin, "upstream.txt", "u", "upstream commit")
@@ -573,20 +573,10 @@ func remoteTag(t *testing.T, remoteDir, tag string) core.SHA {
 	return gittest.HeadSHA(t, clone)
 }
 
-// fetchTagsFixture sets up a repo with remote "origin" holding master.
-func fetchTagsFixture(t *testing.T) (repo *gittest.Repo, origin string) {
-	t.Helper()
-	repo = gittest.New(t)
-	gittest.Commit(t, repo.Dir, "seed.txt", "x", "seed")
-	origin = bareRemote(t, repo, "origin")
-	gittest.Run(t, repo.Dir, "push", "-u", "origin", "master")
-	return repo, origin
-}
-
 func TestFetchGetsTagsNoBranchLeadsToAndKeepsLocalOnes(t *testing.T) {
 	t.Parallel()
 	for _, remote := range []string{"origin", ""} {
-		repo, origin := fetchTagsFixture(t)
+		repo, origin := trackedOriginFixture(t)
 		tagged := remoteTag(t, origin, "v1-rc")
 		gittest.Run(t, repo.Dir, "tag", "mine")
 
@@ -604,7 +594,7 @@ func TestFetchGetsTagsNoBranchLeadsToAndKeepsLocalOnes(t *testing.T) {
 
 func TestFetchLeavesTagsToARemoteWhoseConfigSaysWhichToFetch(t *testing.T) {
 	t.Parallel()
-	repo, origin := fetchTagsFixture(t)
+	repo, origin := trackedOriginFixture(t)
 	other := bareRemote(t, repo, "other.fork")
 	gittest.Run(t, repo.Dir, "push", "other.fork", "master")
 	gittest.Run(t, repo.Dir, "config", "remote.origin.tagOpt", "--no-tags")
@@ -624,7 +614,7 @@ func TestFetchLeavesTagsToARemoteWhoseConfigSaysWhichToFetch(t *testing.T) {
 
 func TestFetchKeepsALocalTagTheRemoteMovedAndNamesItUnlessAnotherRemoteFails(t *testing.T) {
 	t.Parallel()
-	repo, origin := fetchTagsFixture(t)
+	repo, origin := trackedOriginFixture(t)
 	gittest.Run(t, repo.Dir, "tag", "v1")
 	gittest.Run(t, repo.Dir, "push", "origin", "v1")
 	local := gittest.HeadSHA(t, repo.Dir)
@@ -655,10 +645,10 @@ func TestFetchKeepsALocalTagTheRemoteMovedAndNamesItUnlessAnotherRemoteFails(t *
 	}
 }
 
-// pullMergeFixture sets up a repo with an "origin" upstream already
-// tracked by "master" — the common base every merge-mode case below
-// diverges from.
-func pullMergeFixture(t *testing.T) (repo *gittest.Repo, origin string) {
+// trackedOriginFixture sets up a repo with an "origin" upstream already
+// tracked by "master": the common base the fetch and pull cases diverge
+// from.
+func trackedOriginFixture(t *testing.T) (repo *gittest.Repo, origin string) {
 	t.Helper()
 	repo = gittest.New(t)
 	gittest.Commit(t, repo.Dir, "seed.txt", "x", "seed")
@@ -669,7 +659,7 @@ func pullMergeFixture(t *testing.T) (repo *gittest.Repo, origin string) {
 
 func TestPullMergeFastForwardsWhenUpstreamIsAhead(t *testing.T) {
 	t.Parallel()
-	repo, origin := pullMergeFixture(t)
+	repo, origin := trackedOriginFixture(t)
 	upstreamTip := remoteAppendCommit(t, origin, "upstream.txt", "u", "upstream commit")
 
 	c, wt := openWorktree(t, repo.Dir)
@@ -682,7 +672,7 @@ func TestPullMergeFastForwardsWhenUpstreamIsAhead(t *testing.T) {
 
 func TestPullMergeCreatesMergeCommitForNonConflictingDivergence(t *testing.T) {
 	t.Parallel()
-	repo, origin := pullMergeFixture(t)
+	repo, origin := trackedOriginFixture(t)
 	remoteAppendCommit(t, origin, "upstream-only.txt", "u", "upstream commit")
 	gittest.Commit(t, repo.Dir, "local-only.txt", "l", "local commit")
 
@@ -702,7 +692,7 @@ func TestPullMergeCreatesMergeCommitForNonConflictingDivergence(t *testing.T) {
 
 func TestPullMergeLeavesMergeHeadOnConflict(t *testing.T) {
 	t.Parallel()
-	repo, origin := pullMergeFixture(t)
+	repo, origin := trackedOriginFixture(t)
 	// both sides edit seed.txt differently: a real content conflict
 	remoteAppendCommit(t, origin, "seed.txt", "upstream change\n", "upstream commit")
 	gittest.Commit(t, repo.Dir, "seed.txt", "local change\n", "local commit")
@@ -720,7 +710,7 @@ func TestPullMergeLeavesMergeHeadOnConflict(t *testing.T) {
 
 func TestPullMergeRefusesWhileDetached(t *testing.T) {
 	t.Parallel()
-	repo, _ := pullMergeFixture(t)
+	repo, _ := trackedOriginFixture(t)
 	sha := gittest.HeadSHA(t, repo.Dir)
 
 	c, wt := openWorktree(t, repo.Dir)
@@ -751,7 +741,7 @@ func TestPullMergeRefusesWithNoUpstreamConfigured(t *testing.T) {
 
 func TestPullRebaseLinearisesNonConflictingDivergence(t *testing.T) {
 	t.Parallel()
-	repo, origin := pullMergeFixture(t)
+	repo, origin := trackedOriginFixture(t)
 	upstreamTip := remoteAppendCommit(t, origin, "upstream-only.txt", "u", "upstream commit")
 	gittest.Commit(t, repo.Dir, "local-only.txt", "l", "local commit")
 
@@ -774,7 +764,7 @@ func TestPullRebaseLinearisesNonConflictingDivergence(t *testing.T) {
 
 func TestPullRebaseLeavesRebaseDirOnConflict(t *testing.T) {
 	t.Parallel()
-	repo, origin := pullMergeFixture(t)
+	repo, origin := trackedOriginFixture(t)
 	remoteAppendCommit(t, origin, "seed.txt", "upstream change\n", "upstream commit")
 	gittest.Commit(t, repo.Dir, "seed.txt", "local change\n", "local commit")
 
@@ -805,7 +795,7 @@ func remoteAmendTip(t *testing.T, remoteDir, file, content string) core.SHA {
 
 func TestPullRebaseAfterAnUpstreamRewriteReplaysOnlyTheLocalCommit(t *testing.T) {
 	t.Parallel()
-	repo, origin := pullMergeFixture(t)
+	repo, origin := trackedOriginFixture(t)
 	remoteAppendCommit(t, origin, "upstream.txt", "first version\n", "upstream commit")
 	gittest.Run(t, repo.Dir, "pull", "--ff-only")
 	gittest.Commit(t, repo.Dir, "local.txt", "l", "local commit")
@@ -824,7 +814,7 @@ func TestPullRebaseAfterAnUpstreamRewriteReplaysOnlyTheLocalCommit(t *testing.T)
 
 func TestPushPlainUpdatesTrackedUpstream(t *testing.T) {
 	t.Parallel()
-	repo, origin := pullMergeFixture(t)
+	repo, origin := trackedOriginFixture(t)
 	gittest.Commit(t, repo.Dir, "local.txt", "x", "local commit")
 	localTip := gittest.HeadSHA(t, repo.Dir)
 
@@ -995,7 +985,7 @@ func TestPushTargetReadsBranchAndHasUpstreamFreshAfterAConfigOnlyChange(t *testi
 
 func TestPushBehindUpstreamIsRejectedNotFastForward(t *testing.T) {
 	t.Parallel()
-	repo, origin := pullMergeFixture(t)
+	repo, origin := trackedOriginFixture(t)
 	remoteAppendCommit(t, origin, "elsewhere.txt", "x", "pushed from elsewhere") // never fetched here
 	gittest.Commit(t, repo.Dir, "local.txt", "y", "local commit")                // diverges, unaware
 
@@ -1016,7 +1006,7 @@ func TestPushBehindUpstreamIsRejectedNotFastForward(t *testing.T) {
 // A rejection reason other than the fast-forward ones: PushRejected.
 func TestPushDeclinedByAServerHookNamesTheReason(t *testing.T) {
 	t.Parallel()
-	repo, origin := pullMergeFixture(t)
+	repo, origin := trackedOriginFixture(t)
 	hookPath := filepath.Join(origin, "hooks", "pre-receive")
 	if err := os.WriteFile(hookPath, []byte("#!/bin/sh\necho refusing >&2\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -1067,7 +1057,7 @@ func TestPushWithARemoteGivenRejectedNotFastForwardNamesNoUpstreamAndOffersNothi
 // origin's latest commit, then pushed and amended a further local commit.
 func forcePushRewriteFixture(t *testing.T) (repo *gittest.Repo, origin string) {
 	t.Helper()
-	repo, origin = pullMergeFixture(t)
+	repo, origin = trackedOriginFixture(t)
 	remoteAppendCommit(t, origin, "upstream.txt", "u", "upstream commit")
 	gittest.Run(t, repo.Dir, "fetch", "origin")
 	gittest.Run(t, repo.Dir, "merge", "--ff-only", "origin/master")
@@ -1535,7 +1525,7 @@ func rewriteGitDirRelative(t *testing.T, worktreeDir string) {
 
 func TestPullWithStashGivesTheEntryBackWhenTheMergeNeverStarted(t *testing.T) {
 	t.Parallel()
-	repo, origin := pullMergeFixture(t)
+	repo, origin := trackedOriginFixture(t)
 	gittest.Commit(t, repo.Dir, "other.txt", "original\n", "add other.txt")
 	gittest.Run(t, repo.Dir, "push", "origin", "master")
 	remoteAppendCommit(t, origin, "u", "upstream\n", "upstream adds u")

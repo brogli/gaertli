@@ -71,14 +71,14 @@ func TestACancelledPushLeavesNoLockAndTheNextPushWorks(t *testing.T) {
 	}
 }
 
-// cancelFixture is pullMergeFixture where the test binary can interrupt
+// cancelFixture is trackedOriginFixture where the test binary can interrupt
 // git: on Windows the break event needs a parent without a console.
 func cancelFixture(t *testing.T) (*gittest.Repo, string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("a test binary started from a console cannot send git the break event")
 	}
-	return pullMergeFixture(t)
+	return trackedOriginFixture(t)
 }
 
 // stalledHook is a reference-transaction hook that holds git inside a

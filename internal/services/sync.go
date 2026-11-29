@@ -18,15 +18,15 @@ import (
 // generous on purpose: the job's own cancel through ctx is the real limit.
 const remoteTimeout = time.Hour
 
-// runRemote runs call, a --progress remote call, in wt live, reporting every
-// parsed line, and classifies a failed sign-in with remapAuthFailed. A line
+// runRemote runs a --progress remote call in wt live, with env added to its
+// environment, reporting every parsed line, and classifies a failed sign-in
+// with remapAuthFailed. A line
 // with no percent keeps the last known percent and updates only the
 // message, so a status line between two percent phases never blanks the
 // job's progress bar.
-func runRemote(ctx context.Context, wt *session.Worktree, call git.Call, progress jobs.Progress) (git.Result, error) {
+func runRemote(ctx context.Context, wt *session.Worktree, args []string, progress jobs.Progress, env ...string) (git.Result, error) {
 	percent := -1
-	call.Dir, call.Timeout = wt.Path, remoteTimeout
-	result, err := wt.Runner.StreamErr(ctx, call, func(line []byte) error {
+	result, err := wt.Runner.StreamErr(ctx, git.Call{Dir: wt.Path, Args: args, Env: env, Timeout: remoteTimeout}, func(line []byte) error {
 		if p, message, ok := git.ParseProgressLine(line); ok {
 			percent = p
 			progress(percent, message)
@@ -75,9 +75,9 @@ func fetch(ctx context.Context, wt *session.Worktree, remote string, progress jo
 	} else {
 		args = append(args, remote)
 	}
-	result, err := runRemote(ctx, wt, git.Call{Args: args, Env: []string{fetchTagsEnv + "=--tags"}}, progress)
-	kept := keptTags(result)
-	if err != nil && (len(kept) == 0 || !onlyTagsRejected(err, result)) {
+	result, err := runRemote(ctx, wt, args, progress, fetchTagsEnv+"=--tags")
+	kept, onlyTags := keptTags(result)
+	if err != nil && (!onlyTags || len(kept) == 0 || !onlyRefusalsFailed(err, result)) {
 		return nil, err
 	}
 	return core.FetchResult{KeptTags: kept}, nil
@@ -103,42 +103,35 @@ func fetchTagsConfig(ctx context.Context, r git.Runner, dir string, remotes []st
 }
 
 // keptTags are the short names, sorted, of the local tags a fetch
-// --porcelain refused to move.
-func keptTags(result git.Result) []string {
-	var kept []string
+// --porcelain refused to move, from its "!" lines ("! <old> <new> <ref>").
+// A tag fetch never forces, so a "!" on an existing tag is always git's
+// "would clobber existing tag". onlyTags is false if any "!" line is
+// another refusal.
+func keptTags(result git.Result) (kept []string, onlyTags bool) {
+	onlyTags = true
 	for line := range strings.Lines(string(result.Stdout)) {
-		if tag, ok := keptTag(line); ok {
-			kept = append(kept, tag)
+		fields := strings.Fields(line)
+		if len(fields) != 4 || fields[0] != "!" {
+			continue
 		}
+		ref := core.RefName(fields[3])
+		if !ref.IsTag() || strings.Trim(fields[1], "0") == "" {
+			onlyTags = false
+			continue
+		}
+		kept = append(kept, ref.Short())
 	}
 	slices.Sort(kept)
-	return slices.Compact(kept)
+	return slices.Compact(kept), onlyTags
 }
 
-// keptTag is the short name of the tag a fetch --porcelain line
-// ("<flag> <old> <new> <ref>") refused to move, if it is one: flag "!" on
-// an existing ref under refs/tags/. A tag fetch never forces, so that is
-// always git's "would clobber existing tag".
-func keptTag(line string) (string, bool) {
-	fields := strings.Fields(line)
-	if len(fields) != 4 || fields[0] != "!" || strings.Trim(fields[1], "0") == "" {
-		return "", false
-	}
-	return strings.CutPrefix(fields[3], "refs/tags/")
-}
-
-// onlyTagsRejected reports whether a failed fetch --porcelain failed only
-// for keptTags: git's own failure, every "!" line a kept tag, and no stderr
-// line saying anything else went wrong. With several remotes, git adds
-// "error: could not fetch <remote>" for each that had a refused ref.
-func onlyTagsRejected(err error, result git.Result) bool {
+// onlyRefusalsFailed reports whether a failed fetch --porcelain failed
+// only for the refs it refused: git's own failure with no stderr line
+// saying anything else went wrong. With several remotes, git adds "error:
+// could not fetch <remote>" for each that had a refused ref.
+func onlyRefusalsFailed(err error, result git.Result) bool {
 	if gitFailure(err) == nil {
 		return false
-	}
-	for line := range strings.Lines(string(result.Stdout)) {
-		if _, kept := keptTag(line); strings.HasPrefix(line, "!") && !kept {
-			return false
-		}
 	}
 	for line := range strings.Lines(string(result.Stderr)) {
 		if strings.HasPrefix(line, "fatal:") ||
@@ -171,7 +164,7 @@ func (c *Core) startPull(ctx context.Context, id core.WorktreeID, mode core.Pull
 		return "", err
 	}
 	jobID := wt.Repo.Jobs().Start(ctx, core.PullJob, func(ctx context.Context, progress jobs.Progress) (any, error) {
-		if _, err := runRemote(ctx, wt, git.Call{Args: []string{"fetch", "--prune", "--progress"}}, progress); err != nil {
+		if _, err := runRemote(ctx, wt, []string{"fetch", "--prune", "--progress"}, progress); err != nil {
 			return nil, err
 		}
 		wt.Lock()
@@ -210,7 +203,7 @@ func (c *Core) startPushJob(ctx context.Context, id core.WorktreeID, kind core.J
 		return "", err
 	}
 	jobID := wt.Repo.Jobs().Start(ctx, kind, func(ctx context.Context, progress jobs.Progress) (any, error) {
-		result, err := runRemote(ctx, wt, git.Call{Args: args}, progress)
+		result, err := runRemote(ctx, wt, args, progress)
 		return nil, classifyPushRejection(err, result, firstPush)
 	})
 	return string(jobID), nil
@@ -362,7 +355,7 @@ func branchMoved(ctx context.Context, wt *session.Worktree, b branchUpstream) (a
 // else stays plain GitFailed.
 func fetchIntoLocalBranch(ctx context.Context, wt *session.Worktree, b branchUpstream, progress jobs.Progress) error {
 	args := []string{"fetch", "--progress", b.remote, b.upstreamRef + ":refs/heads/" + b.name}
-	result, err := runRemote(ctx, wt, git.Call{Args: args}, progress)
+	result, err := runRemote(ctx, wt, args, progress)
 	return classifyDivergedFetch(err, result, b.name)
 }
 
@@ -503,7 +496,8 @@ func classifyPushRejection(err error, result git.Result, firstPush bool) error {
 }
 
 // nonFastForwardFetch marks a fetch into a local branch refused as
-// non-fast-forward. fetch has no --porcelain form, so this matches stderr.
+// non-fast-forward. fetch --porcelain names a refused ref but not why, so
+// this matches stderr.
 const nonFastForwardFetch = "(non-fast-forward)"
 
 // classifyDivergedFetch reclassifies a diverged UpdateBranch fetch as
