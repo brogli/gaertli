@@ -5,6 +5,8 @@ import oxlint from 'eslint-plugin-oxlint'
 import pluginPlaywright from 'eslint-plugin-playwright'
 import pluginVitest from '@vitest/eslint-plugin'
 import eslintComments from '@eslint-community/eslint-plugin-eslint-comments'
+import vueI18n from '@intlify/eslint-plugin-vue-i18n'
+import * as jsoncParser from 'jsonc-eslint-parser'
 import type { Linter } from 'eslint'
 
 // crossFolderImports refuses a relative import that climbs `ups` folders
@@ -12,6 +14,10 @@ import type { Linter } from 'eslint'
 function crossFolderImports(ups: number): Linter.RuleEntry {
   const regex = String.raw`^(\.\./){${ups}}(?!(\.\./)*bindings/)`
   return ['error', { patterns: [{ regex, message: 'Import from another src/ folder with @/…' }] }]
+}
+
+const i18nSettings = {
+  'vue-i18n': { localeDir: './src/locales/*.json', messageSyntaxVersion: '^11.0.0' },
 }
 
 // vue-tsc --build (composite project mode) needs a nameable
@@ -94,6 +100,38 @@ const config: ReturnType<typeof defineConfigWithVueTs> = defineConfigWithVueTs(
         'error',
         { allowExpressions: true, allowTypedFunctionExpressions: true },
       ],
+    },
+  },
+  // Every text the UI shows comes from src/locales, under a key that exists
+  // there. Proper names (the app, git, detached HEAD) may stay literal.
+  {
+    files: ['src/**/*.{ts,vue}'],
+    ignores: ['src/**/__tests__/**', 'src/testing/**'],
+    plugins: { '@intlify/vue-i18n': vueI18n },
+    settings: i18nSettings,
+    rules: {
+      '@intlify/vue-i18n/no-missing-keys': 'error',
+      '@intlify/vue-i18n/no-raw-text': [
+        'error',
+        {
+          attributes: { '/.+/': ['title', 'aria-label', 'placeholder', 'label', 'header'] },
+          ignorePattern: String.raw`^[^\p{L}]*((Gärtli|git|HEAD)[^\p{L}]*)*$`,
+        },
+      ],
+    },
+  },
+  // The catalogue's messages compile and hold no HTML. Type-aware rules need
+  // a TypeScript program, which a JSON file has none of.
+  {
+    files: ['src/locales/*.json'],
+    extends: [vueTsConfigs.disableTypeChecked],
+    plugins: { '@intlify/vue-i18n': vueI18n },
+    settings: i18nSettings,
+    languageOptions: { parser: jsoncParser },
+    rules: {
+      '@intlify/vue-i18n/no-html-messages': 'error',
+      '@intlify/vue-i18n/valid-message-syntax': 'error',
+      '@intlify/vue-i18n/valid-plural-forms': 'error',
     },
   },
   {

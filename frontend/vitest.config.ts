@@ -3,7 +3,6 @@ import viteConfig from './vite.config.ts'
 
 // Specs that touch no DOM; every other spec runs in the DOM project.
 const nodeSpecs = [
-  'src/__tests__/i18n.spec.ts',
   'src/composables/__tests__/{useConfirmAction,useCoreCall,usePush}.spec.ts',
   'src/lib/__tests__/{codeEditor,conflict{Markers,Regions,Sides,Text},fileTree,format,gitHunks,graphLanes,icons,laneColours,openvueLocale,path}.spec.ts',
   'src/stores/__tests__/{changes,compare,log,refs,repo}.spec.ts',
