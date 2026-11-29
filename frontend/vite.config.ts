@@ -11,6 +11,10 @@ export default defineConfig(({ mode }) => ({
     port: Number(process.env.WAILS_VITE_PORT) || 9245,
     strictPort: true,
   },
+  // The bundle is embedded in the binary and loaded from local disk, so a
+  // large chunk costs no download; the main window needs CodeMirror and
+  // OpenVue at startup anyway.
+  build: { chunkSizeWarningLimit: 2000 },
   // Precompiles src/locales/*.json to message functions and bundles
   // vue-i18n's runtime-only build on a production build, so no message
   // string is ever compiled with eval at runtime (CSP-safe).
