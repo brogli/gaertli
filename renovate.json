@@ -66,6 +66,12 @@
       "automerge": true
     },
     {
+      "description": "Builds only dev tools (goimports, gencore), never the app: a breaking release fails CI and stays unmerged.",
+      "matchPackageNames": ["golang.org/x/tools"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true
+    },
+    {
       "description": "One lock file maintenance PR per lock file.",
       "matchUpdateTypes": ["lockFileMaintenance"],
       "additionalBranchPrefix": "{{manager}}-"
