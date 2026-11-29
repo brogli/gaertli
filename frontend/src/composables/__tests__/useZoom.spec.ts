@@ -1,10 +1,11 @@
 // Requirements: FR-UX-29, FR-UX-30
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, type VNodeChild } from 'vue'
+import { defineComponent } from 'vue'
 
 vi.mock('@wailsio/runtime', () => import('@/testing/runtime'))
 
+import { pressKey } from '@/testing/pressKey'
 import { Window } from '@/testing/runtime'
 import { useZoom } from '../useZoom'
 
@@ -12,22 +13,15 @@ const STORAGE_KEY = 'gaertli.zoom'
 
 let wrapper: VueWrapper | undefined
 
-// mountZoom mounts a window's root with useZoom, rendering content()
-// alongside it, and waits for the stored zoom to be applied.
-async function mountZoom(content: () => VNodeChild = () => null): Promise<void> {
-  const Host = defineComponent({
-    setup() {
-      useZoom()
-      return () => h('div', [content()])
-    },
-  })
-  wrapper = mount(Host, { attachTo: document.body })
+// mountZoom mounts a window's root with useZoom and waits for the stored
+// zoom to be applied.
+async function mountZoom(): Promise<void> {
+  wrapper = mount(defineComponent({ setup: () => useZoom(), render: () => null }))
   await flushPromises()
 }
 
-// press dispatches a window-level Ctrl+key.
 async function press(key: string): Promise<void> {
-  window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, cancelable: true }))
+  pressKey(key, { ctrlKey: true })
   await flushPromises()
 }
 
@@ -40,8 +34,6 @@ async function turnWheel(deltaY: number, ctrlKey = true): Promise<boolean> {
   await flushPromises()
   return event.defaultPrevented
 }
-
-const openDialog = () => h('div', { role: 'dialog' })
 
 beforeEach(() => {
   localStorage.clear()
@@ -83,6 +75,8 @@ describe('useZoom', () => {
     await turnWheel(-4)
     await turnWheel(-4)
     await turnWheel(-4)
+    vi.advanceTimersByTime(1000)
+    await flushPromises()
 
     expect(Window.SetZoom).toHaveBeenLastCalledWith(1.1)
   })
@@ -111,11 +105,14 @@ describe('useZoom', () => {
   })
 
   it('does not zoom while a dialog is open', async () => {
-    await mountZoom(openDialog)
+    await mountZoom()
     Window.SetZoom.mockClear()
+    const dialog = document.body.appendChild(document.createElement('div'))
+    dialog.setAttribute('role', 'dialog')
 
     await press('+')
     await turnWheel(-100)
+    dialog.remove()
 
     expect(Window.SetZoom).not.toHaveBeenCalled()
   })

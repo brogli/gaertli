@@ -39,6 +39,7 @@ export function useZoom(): void {
   const stepByWheel = useThrottleFn(
     (deltaY: number) => step(-Math.sign(deltaY)),
     WHEEL_STEP_INTERVAL_MS,
+    false,
   )
   useEventListener(
     window,
