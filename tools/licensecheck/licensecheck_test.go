@@ -100,6 +100,39 @@ func TestCheckAllowsOFLForTheBundledFontsOnly(t *testing.T) {
 	}
 }
 
+func TestCheckAllowsEPLChoiceForElkjsOnly(t *testing.T) {
+	const choice = "EPL-2.0 OR GPL-3.0-or-later"
+	elk := Dependency{Name: "elkjs", Version: "0.12.1", Licence: choice}
+	other := Dependency{Name: "some-lib", Version: "1.0.0", Licence: choice}
+	gplOnly := Dependency{Name: "elkjs", Version: "0.12.1", Licence: "GPL-3.0-or-later"}
+
+	got := Check([]Dependency{elk, other, gplOnly})
+
+	if want := []Dependency{other, gplOnly}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Check() = %+v, want %+v", got, want)
+	}
+}
+
+func TestCheckAllowsUnlicense(t *testing.T) {
+	if got := Check([]Dependency{{Name: "robust-predicates", Version: "3.0.3", Licence: "Unlicense"}}); len(got) != 0 {
+		t.Errorf("Check() = %+v, want none", got)
+	}
+}
+
+func TestNoticesStateWhichLicenceElkjsIsUsedUnderAndWhereItsSourceIs(t *testing.T) {
+	got := Notices([]Dependency{{Name: "elkjs", Version: "0.12.1", Licence: "EPL-2.0 OR GPL-3.0-or-later", Text: "EPL text"}})
+
+	for _, want := range []string{
+		"elkjs 0.12.1\nEPL-2.0 (offered as \"EPL-2.0 OR GPL-3.0-or-later\"; Gärtli uses EPL-2.0)\n\n",
+		"https://github.com/kieler/elkjs (tag 0.12.1)",
+		"https://github.com/eclipse-elk/elk.\n\nEPL text",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Notices() lacks %q:\n%s", want, got)
+		}
+	}
+}
+
 func TestNoticesRendersOneParagraphPerDependency(t *testing.T) {
 	deps := []Dependency{
 		{Name: "foo", Version: "1.2.0", Licence: "MIT", Text: "Copyright foo authors"},

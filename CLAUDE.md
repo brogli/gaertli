@@ -45,9 +45,9 @@ the CI pipelines do, `docs/releasing.md` how builds and releases work.
 - Rely on OpenVue's standard behaviour. When it misbehaves, remove what of ours defeats it (e.g.
   `@click.stop` inside a Popover) instead of adding a workaround. A UI fix names the expected
   library behaviour and what of ours blocked it.
-- Other git tools are inspiration only. Never read copyleft (GPL, AGPL, LGPL) or source-available
-  source, only their user docs. Code taken from a permissive project ships its notice and names its
-  source in a comment (OSS-05).
+- Other git tools are inspiration only. Never read copyleft (GPL, AGPL, LGPL, EPL, MPL) or
+  source-available source, only their user docs. Code taken from a permissive project ships its
+  notice and names its source in a comment (OSS-05).
 - Destructive or history-writing paths (discard, reset, stash, squash, cherry-pick, revert, worktree
   remove) get a correctness review that reproduces with real git in a scratch repo before merging.
 - The app supports only the latest git release; the Nix shell provides it, so tests run on it.

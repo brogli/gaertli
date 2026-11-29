@@ -48,6 +48,18 @@ func TestParsePnpmLicensesFlattensEveryVersion(t *testing.T) {
 	}
 }
 
+func TestParsePnpmLicensesOverridesKhromasMissingLicence(t *testing.T) {
+	report := []byte(`{"Unknown": [{"name": "khroma", "versions": ["2.1.0"], "paths": ["/nm/khroma"], "license": "Unknown"}]}`)
+
+	got, err := parsePnpmLicenses(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Licence != "MIT" {
+		t.Errorf("parsePnpmLicenses() = %+v, want khroma under MIT", got)
+	}
+}
+
 func TestLoadTextsReadsALicenceFileOrFindsOneInAPackageDir(t *testing.T) {
 	dir := t.TempDir()
 	goLicence := filepath.Join(dir, "LICENSE")
