@@ -105,6 +105,7 @@ shell.
   - [ADR-7: Git computes the diff, CodeMirror draws it](adr-7-diff-ui-with-codemirror-6-merge.md)
   - [ADR-8: One process, one selection per window](adr-8-one-process-selection-per-window.md)
   - [ADR-9: The core is split into bounded contexts](adr-9-bounded-contexts.md)
+  - [ADR-10: The markdown preview draws git's diff itself](adr-10-markdown-preview.md)
 - [backend.md](backend.md): shell and core responsibilities, calls, events, errors.
 - [frontend.md](frontend.md): window state, layout, diff view, merge editor.
 - [git-mapping.md](git-mapping.md): which git commands back which feature.
