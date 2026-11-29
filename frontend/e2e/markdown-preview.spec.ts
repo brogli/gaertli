@@ -21,10 +21,11 @@ async function openPreview(page: Page, query = ''): Promise<void> {
     document.addEventListener('securitypolicyviolation', (e) =>
       window.__violations.push(`${e.violatedDirective} ${e.blockedURI}`),
     )
-    // An inline handler that reaches the live document is a sanitizer failure,
-    // whatever the CSP then does with it.
+    // An inline handler or a <base> that reaches the live document is a
+    // sanitizer failure, whatever the CSP then does with it.
     new MutationObserver(() => {
       if (document.querySelector('[onerror]')) window.__violations.push('live onerror')
+      if (document.querySelector('base')) window.__violations.push('live base')
     }).observe(document, { childList: true, subtree: true, attributes: true })
   })
   await page.goto(MARKDOWN_URL + query)
@@ -32,14 +33,16 @@ async function openPreview(page: Page, query = ''): Promise<void> {
   await preview(page).waitFor()
 }
 
-// Chrome reports the markdown's <img onerror> handler once per version when
-// DOMPurify parses it into a DOMParser document (inert: no handler is
-// compiled; the page's own bundle is the reported source). openPreview's
-// observer reports it again should it reach the live document; nothing else
-// is tolerated.
+// Chrome reports the markdown's <img onerror> handler and its <base> when
+// DOMPurify parses them into a DOMParser document (inert: no handler is
+// compiled, the page's base stays; the page's own bundle is the reported
+// source). openPreview's observer reports them again should they reach the
+// live document; nothing else is tolerated.
 test.afterEach(async ({ page }) => {
   const violations = await page.evaluate(() => window.__violations)
-  expect(violations.filter((v) => v !== 'script-src-attr inline')).toEqual([])
+  expect(
+    violations.filter((v) => v !== 'script-src-attr inline' && !v.startsWith('base-uri ')),
+  ).toEqual([])
 })
 
 // A row both versions show level has a copy of it in each cell; unified,
@@ -232,6 +235,17 @@ test('a mermaid block shows as its diagram, with no link left in it', async ({ p
     ),
   )
   expect(links).toEqual([])
+})
+
+// A diagram's text is svg text, in a flowchart and in a sequence diagram,
+// which draws html whatever its config says; no diagram keeps any html.
+test('a diagram shows its text as svg text and holds no html', async ({ page }) => {
+  await openPreview(page)
+  const svgText = (text: string) => shown(preview(page).locator('svg text', { hasText: text }))
+
+  for (const text of ['Diagram start', 'label link', 'Client', 'Server', 'Sequence message'])
+    await expect.soft(svgText(text).first()).toBeVisible()
+  await expect(preview(page).locator('svg foreignObject')).toHaveCount(0)
 })
 
 test("a diagram's own css does not apply", async ({ page }) => {
