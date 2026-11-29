@@ -29,7 +29,7 @@ const MARK = {
 }
 
 // changes are the rows holding a change and the new-side line each starts
-// at, current the one last stepped to.
+// at, current the one last stepped to; a reload keeps it, within the new changes.
 let changes: { element: HTMLElement; line: number }[] = []
 let current = -1
 
@@ -42,11 +42,11 @@ function build(): void {
     hunks ?? [],
   )
   changes = []
-  current = -1
   // A row counts at the height of the row it replaces until it shows, so a
   // reload leaves the view where it was.
   const heights = [...(root.value?.children ?? [])].map((r) => r.getBoundingClientRect().height)
   const elements = rows.map(rowElement)
+  current = Math.min(current, changes.length - 1)
   elements.forEach((e, i) => {
     if (heights[i]) e.style.containIntrinsicSize = `auto ${heights[i]}px`
   })
