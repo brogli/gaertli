@@ -35,6 +35,19 @@ async function turnWheel(deltaY: number, ctrlKey = true): Promise<boolean> {
   return event.defaultPrevented
 }
 
+// zoomInOtherWindow delivers the storage event another window's zoom change
+// sends to this one.
+async function zoomInOtherWindow(percent: number): Promise<void> {
+  window.dispatchEvent(
+    new StorageEvent('storage', {
+      key: STORAGE_KEY,
+      newValue: String(percent),
+      storageArea: localStorage,
+    }),
+  )
+  await flushPromises()
+}
+
 beforeEach(() => {
   localStorage.clear()
   Window.SetZoom.mockClear()
@@ -140,11 +153,28 @@ describe('useZoom', () => {
   it("follows another window's zoom change", async () => {
     await mountZoom()
 
-    window.dispatchEvent(
-      new StorageEvent('storage', { key: STORAGE_KEY, newValue: '130', storageArea: localStorage }),
-    )
-    await flushPromises()
+    await zoomInOtherWindow(130)
 
     expect(Window.SetZoom).toHaveBeenLastCalledWith(1.3)
+  })
+
+  it('stays quiet when its window is gone and rejects the zoom', async () => {
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+    await mountZoom()
+    // A plain function: a vi.fn handles the promises it returns itself.
+    const setZoom = Window.SetZoom
+    Object.defineProperty(Window, 'SetZoom', {
+      value: () => Promise.reject(new Error("window '2' not found")),
+      writable: true,
+    })
+
+    await zoomInOtherWindow(130)
+    // Node reports an unhandled rejection after the microtasks have run.
+    await new Promise((resolve) => setTimeout(resolve))
+
+    Window.SetZoom = setZoom
+    process.off('unhandledRejection', unhandled)
+    expect(unhandled).not.toHaveBeenCalled()
   })
 })

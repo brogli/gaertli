@@ -17,7 +17,9 @@ const WHEEL_STEP_INTERVAL_MS = 50
 // at the stored zoom.
 export function useZoom(): void {
   const percent = useLocalStorage('gaertli.zoom', DEFAULT_PERCENT)
-  watch(percent, (value) => void Window.SetZoom(value / 100), { immediate: true })
+  // A closed window's page can still get the storage event, and Wails
+  // rejects a call from a window that is gone.
+  watch(percent, (value) => void Window.SetZoom(value / 100).catch(() => {}), { immediate: true })
 
   function step(direction: number): void {
     const next = percent.value + direction * STEP_PERCENT
