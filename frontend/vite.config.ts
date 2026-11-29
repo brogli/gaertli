@@ -1,5 +1,6 @@
+import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, type Plugin, type Rolldown } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 import wails from '@wailsio/runtime/plugins/vite'
@@ -21,6 +22,42 @@ function devServerCsp(): Plugin {
   }
 }
 
+// elkjs is EPL-2.0, which forbids removing its notices; minification strips
+// its licence headers, so its chunk gets them back as a banner.
+const elkjsChunk = 'elkjs'
+const elkjsLicenceHeader = /\/\*{5,}[^]*?Eclipse Public License 2\.0[^]*?\*{5,}\//g
+
+async function elkjsBanner(chunk: Rolldown.RenderedChunk): Promise<string> {
+  if (chunk.name !== elkjsChunk) return ''
+  const headers = new Set<string>()
+  for (const id of chunk.moduleIds) {
+    for (const header of (await readFile(id, 'utf8')).match(elkjsLicenceHeader) ?? []) {
+      headers.add(header.replace('/*', '/*!'))
+    }
+  }
+  return [...headers].join('\n')
+}
+
+// requireElkjsLicence fails the build when a shipped chunk carries elkjs's
+// layout code without its licence notice.
+function requireElkjsLicence(): Plugin {
+  return {
+    name: 'require-elkjs-licence',
+    apply: 'build',
+    writeBundle(_, bundle) {
+      for (const file of Object.values(bundle)) {
+        if (
+          file.type === 'chunk' &&
+          file.code.includes('org.eclipse.elk.alg') &&
+          !file.code.includes('Eclipse Public License 2.0')
+        ) {
+          this.error(`${file.fileName} ships elkjs without its licence notice`)
+        }
+      }
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => ({
   server: {
     host: '127.0.0.1',
@@ -30,12 +67,23 @@ export default defineConfig(({ mode }) => ({
   // The bundle is embedded in the binary and loaded from local disk, so a
   // large chunk costs no download; the main window needs CodeMirror and
   // OpenVue at startup anyway.
-  build: { chunkSizeWarningLimit: 2000 },
+  build: {
+    chunkSizeWarningLimit: 2000,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: elkjsChunk, test: /[\\/]node_modules[\\/]elkjs[\\/]/ }],
+        },
+        postBanner: elkjsBanner,
+      },
+    },
+  },
   // Precompiles src/locales/*.json to message functions and bundles
   // vue-i18n's runtime-only build on a production build, so no message
   // string is ever compiled with eval at runtime (CSP-safe).
   plugins: [
     devServerCsp(),
+    requireElkjsLicence(),
     vue(),
     tailwindcss(),
     wails('./bindings'),
