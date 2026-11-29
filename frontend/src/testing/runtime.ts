@@ -8,9 +8,10 @@ import { vi, type Mock } from 'vitest'
 // Window.Name resolves to OWN_WINDOW, the window the test runs in.
 const OWN_WINDOW = 'window-1'
 export const Events: { On: Mock } = { On: vi.fn(() => () => {}) }
-export const Window: { Close: Mock; Name: Mock } = {
+export const Window: { Close: Mock; Name: Mock; SetZoom: Mock } = {
   Close: vi.fn(),
   Name: vi.fn(() => Promise.resolve(OWN_WINDOW)),
+  SetZoom: vi.fn(() => Promise.resolve()),
 }
 export const System: { IsWindows: Mock } = { IsWindows: vi.fn(() => false) }
 

@@ -6,6 +6,7 @@ import MainView from '@/views/MainView.vue'
 import DiffWindowView from '@/views/DiffWindowView.vue'
 import { diffWindowQuery } from '@/lib/diffTarget'
 import { useSettingsStore } from '@/stores/settings'
+import { useZoom } from '@/composables/useZoom'
 import { DIALOG } from '@/lib/layout'
 
 // A window's query string, fixed for its lifetime, picks its root view:
@@ -19,6 +20,8 @@ const diffWindow = diffWindowQuery(query)
 // settings.theme window-wide.
 const settings = useSettingsStore()
 onMounted(() => void settings.load())
+
+useZoom()
 </script>
 
 <template>
