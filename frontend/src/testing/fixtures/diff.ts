@@ -79,6 +79,11 @@ flowchart LR
   restyled[Restyled] --> other[Other]
 \`\`\`
 
+\`\`\`mermaid
+sequenceDiagram
+  Client->>Server: Sequence message
+\`\`\`
+
 `
 
 // markdownDiffFixture is a markdown file with two changed paragraphs far

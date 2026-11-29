@@ -1,4 +1,4 @@
-// Requirements: FR-DIFF-26, FR-DIFF-27, FR-DIFF-28, FR-DIFF-29, FR-DIFF-31
+// Requirements: FR-DIFF-26, FR-DIFF-27, FR-DIFF-28, FR-DIFF-29, FR-DIFF-31, FR-DIFF-32
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest'
 
@@ -220,16 +220,38 @@ describe('MarkdownDiffPreview diagrams', () => {
     )
   })
 
-  it('renders mermaid strictly, by hand, with no key a diagram could bring its own css in', async () => {
+  it('renders mermaid strictly, by hand, with svg labels and no key a diagram could bring its own css or html in', async () => {
     await mountDrawn(changedDiagram)
 
     expect(mermaid.initialize).toHaveBeenCalledWith(
       expect.objectContaining({
         startOnLoad: false,
         securityLevel: 'strict',
-        secure: ['secure', 'securityLevel', 'themeCSS', 'fontFamily', 'themeVariables'],
+        htmlLabels: false,
+        secure: [
+          'secure',
+          'securityLevel',
+          'themeCSS',
+          'fontFamily',
+          'themeVariables',
+          'htmlLabels',
+          'dompurifyConfig',
+        ],
       }),
     )
+  })
+
+  it('leaves no html in a diagram', async () => {
+    mermaid.render.mockResolvedValue({
+      svg:
+        '<svg><text>kept</text><foreignObject><div><form action="/x"><button>b</button></form>' +
+        '</div></foreignObject></svg>',
+    })
+    const wrapper = await mountDrawn(changedDiagram)
+
+    const svg = wrapper.element.querySelector(`${ADDED} svg`)
+    expect(svg?.textContent).toBe('kept')
+    expect(wrapper.element.querySelector('foreignObject, form, button')).toBeNull()
   })
 
   it('gives every diagram its own id, across both sides', async () => {
