@@ -179,7 +179,7 @@ function mapPoint(pos: number, changes: ChangeSet, oldDoc: Text): Region {
 }
 
 const placeholderFacet = Facet.define<string, string>({
-  combine: (labels) => labels[0] ?? 'Unresolved change',
+  combine: (labels) => labels[0] ?? '',
 })
 
 // Placeholder is the bar that shows an unresolved region with no lines;
@@ -288,7 +288,7 @@ const undoResolved = invertedEffects.of((tr) =>
 export function regionsExtension(
   initial: DraftChange[],
   markerSize: number,
-  placeholderLabel = 'Unresolved change',
+  placeholderLabel: string,
   tints?: (RegionTint | undefined)[],
 ): Extension {
   return [
@@ -507,7 +507,7 @@ const sideField = StateField.define<SideValue>({
 export function sideRegionsExtension(
   ranges: LineRange[],
   changes: SideChange[],
-  placeholderLabel = 'Unresolved change',
+  placeholderLabel: string,
   tints?: (RegionTint | undefined)[],
 ): Extension {
   return [

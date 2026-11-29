@@ -38,6 +38,7 @@ function resultState(doc = text, initial = ranges): EditorState {
       regionsExtension(
         initial.map((range) => ({ range, resolved: false })),
         7,
+        'Unresolved change',
       ),
     ],
   })
@@ -219,6 +220,7 @@ describe('conflictRegions result pane', () => {
           { range: ranges[1]!, resolved: false },
         ],
         7,
+        'Unresolved change',
       ),
     })
     expect(resultRegions(state).map((region) => region.resolved)).toEqual([true, false])
@@ -335,7 +337,7 @@ describe('conflictRegions side panes', () => {
   it('shows changed lines no region covers as handled, region lines over them', () => {
     const state = EditorState.create({
       doc: sideDoc,
-      extensions: sideRegionsExtension(sideRanges, changes),
+      extensions: sideRegionsExtension(sideRanges, changes, 'Unresolved change'),
     })
     expect(lineClasses(state)).toEqual({
       2: 'cm-conflict-unresolved',
@@ -360,7 +362,7 @@ describe('conflictRegions side panes', () => {
   it('shows resolved and selected regions once told', () => {
     const state = EditorState.create({
       doc: sideDoc,
-      extensions: sideRegionsExtension(sideRanges, []),
+      extensions: sideRegionsExtension(sideRanges, [], 'Unresolved change'),
     })
     const next = state.update({
       effects: setSideRegionStates.of({ resolved: [true, false], selected: 1 }),
@@ -374,7 +376,7 @@ describe('conflictRegions side panes', () => {
   it('finds the side region at a position', () => {
     const state = EditorState.create({
       doc: sideDoc,
-      extensions: sideRegionsExtension(sideRanges, []),
+      extensions: sideRegionsExtension(sideRanges, [], 'Unresolved change'),
     })
     expect(sideRegionAt(state, state.doc.line(4).from + 1)).toBe(1)
     expect(sideRegionAt(state, 0)).toBe(-1)
