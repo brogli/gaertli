@@ -5,13 +5,14 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
 
 // AllowedLicences are the SPDX IDs of the permissive licences a shipped
 // dependency may carry.
-var AllowedLicences = []string{"MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "Apache-2.0", "MPL-2.0"}
+var AllowedLicences = []string{"MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "Apache-2.0", "PSF-2.0"}
 
 // FontLicence is the licence a bundled font may carry besides the
 // AllowedLicences; FontPackages are the packages that ship one.
@@ -40,7 +41,23 @@ func allowed(d Dependency) bool {
 	if d.Licence == FontLicence {
 		return slices.Contains(FontPackages, d.Name)
 	}
-	return slices.Contains(AllowedLicences, d.Licence)
+	return slices.ContainsFunc(alternatives(d.Licence), func(l string) bool { return slices.Contains(AllowedLicences, l) })
+}
+
+// licenceChoice matches licence IDs joined by " OR ", optionally in one pair
+// of outer parentheses; AND, WITH and nesting don't match.
+var licenceChoice = regexp.MustCompile(`^(?:\((` + orIDs + `)\)|(` + orIDs + `))$`)
+
+const orIDs = `[\w.+-]+(?: OR [\w.+-]+)*`
+
+// alternatives returns the IDs of an SPDX choice "(A OR B)", or none for any
+// other expression.
+func alternatives(expression string) []string {
+	m := licenceChoice.FindStringSubmatch(expression)
+	if m == nil {
+		return nil
+	}
+	return strings.Split(m[1]+m[2], " OR ")
 }
 
 // noticeSeparator divides one dependency's section from the next.

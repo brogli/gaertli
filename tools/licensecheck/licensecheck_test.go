@@ -20,12 +20,12 @@ func TestCheckReportsOnlyDisallowedLicences(t *testing.T) {
 				{Name: "a", Version: "1.0.0", Licence: "MIT"},
 				{Name: "b", Version: "1.0.0", Licence: "BSD-3-Clause"},
 				{Name: "c", Version: "1.0.0", Licence: "Apache-2.0"},
-				{Name: "d", Version: "1.0.0", Licence: "MPL-2.0"},
+				{Name: "d", Version: "1.0.0", Licence: "ISC"},
 			},
 			want: nil,
 		},
 		{
-			name: "one GPL-3.0 dependency among allowed ones",
+			name: "a GPL-3.0 and a weak-copyleft MPL-2.0 dependency among allowed ones",
 			deps: []Dependency{
 				{Name: "a", Version: "1.0.0", Licence: "MIT"},
 				{Name: "b", Version: "1.0.0", Licence: "BSD-3-Clause"},
@@ -33,7 +33,49 @@ func TestCheckReportsOnlyDisallowedLicences(t *testing.T) {
 				{Name: "d", Version: "1.0.0", Licence: "Apache-2.0"},
 				{Name: "e", Version: "1.0.0", Licence: "MPL-2.0"},
 			},
-			want: []Dependency{{Name: "c", Version: "1.0.0", Licence: "GPL-3.0"}},
+			want: []Dependency{
+				{Name: "c", Version: "1.0.0", Licence: "GPL-3.0"},
+				{Name: "e", Version: "1.0.0", Licence: "MPL-2.0"},
+			},
+		},
+		{
+			name: "PSF-2.0 and a choice with one allowed licence",
+			deps: []Dependency{
+				{Name: "a", Version: "1.0.0", Licence: "PSF-2.0"},
+				{Name: "b", Version: "1.0.0", Licence: "(MPL-2.0 OR Apache-2.0)"},
+				{Name: "c", Version: "1.0.0", Licence: "GPL-3.0 OR MIT"},
+			},
+			want: nil,
+		},
+		{
+			name: "a choice without an allowed licence, and a compound with AND",
+			deps: []Dependency{
+				{Name: "a", Version: "1.0.0", Licence: "(GPL-3.0 OR EPL-2.0)"},
+				{Name: "b", Version: "1.0.0", Licence: "MIT AND GPL-3.0"},
+			},
+			want: []Dependency{
+				{Name: "a", Version: "1.0.0", Licence: "(GPL-3.0 OR EPL-2.0)"},
+				{Name: "b", Version: "1.0.0", Licence: "MIT AND GPL-3.0"},
+			},
+		},
+		{
+			name: "anything but IDs joined by OR in at most one pair of parentheses, though it names an allowed licence",
+			deps: []Dependency{
+				{Name: "and", Version: "1.0.0", Licence: "(MIT OR GPL-3.0) AND GPL-3.0"},
+				{Name: "with", Version: "1.0.0", Licence: "GPL-3.0 WITH Classpath-exception-2.0 OR MIT"},
+				{Name: "nested", Version: "1.0.0", Licence: "((MIT OR GPL-3.0))"},
+				{Name: "inner", Version: "1.0.0", Licence: "MIT OR (GPL-3.0)"},
+				{Name: "unbalanced", Version: "1.0.0", Licence: "(MIT OR GPL-3.0"},
+				{Name: "empty", Version: "1.0.0", Licence: "MIT OR "},
+			},
+			want: []Dependency{
+				{Name: "and", Version: "1.0.0", Licence: "(MIT OR GPL-3.0) AND GPL-3.0"},
+				{Name: "with", Version: "1.0.0", Licence: "GPL-3.0 WITH Classpath-exception-2.0 OR MIT"},
+				{Name: "nested", Version: "1.0.0", Licence: "((MIT OR GPL-3.0))"},
+				{Name: "inner", Version: "1.0.0", Licence: "MIT OR (GPL-3.0)"},
+				{Name: "unbalanced", Version: "1.0.0", Licence: "(MIT OR GPL-3.0"},
+				{Name: "empty", Version: "1.0.0", Licence: "MIT OR "},
+			},
 		},
 	}
 	for _, tt := range tests {
