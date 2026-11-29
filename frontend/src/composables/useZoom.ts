@@ -1,7 +1,7 @@
 import { useEventListener, useLocalStorage, useThrottleFn } from '@vueuse/core'
 import { watch } from 'vue'
 import { Window } from '@wailsio/runtime'
-import { OVERLAY_SELECTOR, useShortcut } from './useShortcut'
+import { isOverlayOpen, useShortcut } from './useShortcut'
 
 const DEFAULT_PERCENT = 100
 const STEP_PERCENT = 10
@@ -47,7 +47,7 @@ export function useZoom(): void {
     (event) => {
       if (!event.ctrlKey) return
       event.preventDefault()
-      if (!document.querySelector(OVERLAY_SELECTOR)) void stepByWheel(event.deltaY)
+      if (!isOverlayOpen()) void stepByWheel(event.deltaY)
     },
     { passive: false },
   )

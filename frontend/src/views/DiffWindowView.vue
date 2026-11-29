@@ -13,7 +13,7 @@ import {
 import { DiffKind, fileTarget, readsWorkingTree, type DiffTarget } from '@/lib/diffTarget'
 import { useRepoChanged, useWindowEvent } from '@/lib/windowEvents'
 import { closeOpenSearches } from '@/lib/editorSearch'
-import { OVERLAY_SELECTOR } from '@/composables/useShortcut'
+import { isOverlayOpen } from '@/composables/useShortcut'
 import { useChangesStore } from '@/stores/changes'
 import { useDiffStore } from '@/stores/diff'
 import { useConflictsStore } from '@/stores/conflicts'
@@ -192,7 +192,7 @@ useEventListener(
   window,
   'keydown',
   (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || document.querySelector(OVERLAY_SELECTOR)) return
+    if (e.key !== 'Escape' || isOverlayOpen()) return
     if (!closeOpenSearches(e.target)) void Window.Close()
   },
   { capture: true },
