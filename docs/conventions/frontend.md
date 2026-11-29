@@ -14,4 +14,4 @@
 - **No text in code.** Every UI text, error messages included, comes from the message catalogue
   (FR-UX-11).
 - **Repo content is text.** Messages and file contents are rendered as text, never as HTML
-  (QA-SEC-04).
+  (QA-SEC-04). The markdown preview is the one exception, sanitized (ADR-10).
