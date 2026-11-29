@@ -1,6 +1,7 @@
 package git
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -16,19 +17,17 @@ func UnsetRepoEnv() error {
 	if err != nil {
 		return err
 	}
-	for name := range strings.FieldsSeq(string(out)) {
-		if err := os.Unsetenv(name); err != nil {
-			return err
-		}
-	}
+	names := strings.Fields(string(out))
 	// GIT_CONFIG_COUNT's entries are not in git's list.
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
 		if strings.HasPrefix(name, "GIT_CONFIG_KEY_") || strings.HasPrefix(name, "GIT_CONFIG_VALUE_") {
-			if err := os.Unsetenv(name); err != nil {
-				return err
-			}
+			names = append(names, name)
 		}
 	}
-	return nil
+	var errs []error
+	for _, name := range names {
+		errs = append(errs, os.Unsetenv(name))
+	}
+	return errors.Join(errs...)
 }

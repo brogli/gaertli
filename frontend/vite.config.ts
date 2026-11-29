@@ -25,6 +25,7 @@ function devServerCsp(): Plugin {
 // elkjs is EPL-2.0, which forbids removing its notices; minification strips
 // its licence headers, so its chunk gets them back as a banner.
 const elkjsChunk = 'elkjs'
+const elkjsModule = /[\\/]node_modules[\\/]elkjs[\\/]/
 const elkjsLicenceHeader = /\/\*{5,}[^]*?Eclipse Public License 2\.0[^]*?\*{5,}\//g
 
 async function elkjsBanner(chunk: Rolldown.RenderedChunk): Promise<string> {
@@ -48,7 +49,7 @@ function requireElkjsLicence(): Plugin {
       for (const file of Object.values(bundle)) {
         if (
           file.type === 'chunk' &&
-          file.code.includes('org.eclipse.elk.alg') &&
+          file.moduleIds.some((id) => elkjsModule.test(id)) &&
           !file.code.includes('Eclipse Public License 2.0')
         ) {
           this.error(`${file.fileName} ships elkjs without its licence notice`)
@@ -72,7 +73,7 @@ export default defineConfig(({ mode }) => ({
     rolldownOptions: {
       output: {
         codeSplitting: {
-          groups: [{ name: elkjsChunk, test: /[\\/]node_modules[\\/]elkjs[\\/]/ }],
+          groups: [{ name: elkjsChunk, test: elkjsModule }],
         },
         postBanner: elkjsBanner,
       },

@@ -60,9 +60,8 @@ function lineSpan([start, end]: [number, number], src: string[]): string {
 
 // writeLines gives an html_block its lines in every opening tag, as
 // data-html-lines: the first tag can sit in a comment or belong to an element
-// the sanitizer drops. A tag is matched through its quoted attribute values,
-// so a '<b' inside one is left alone. (A fragment cannot be parsed: HTML may
-// span blocks.)
+// the sanitizer drops. Quoted attribute values are matched whole, so a '<b'
+// inside one is left alone.
 function writeLines(token: Token, lines: string): void {
   if (token.type === 'html_block')
     token.content = token.content.replace(
@@ -72,12 +71,10 @@ function writeLines(token: Token, lines: string): void {
   else token.attrSet('data-lines', lines)
 }
 
-// sanitize keeps HTML only, without anything that runs, styles, paints,
-// hides, submits, overlays, aims at another element by id or loads; the
-// content of a presentational element stays. Of the HTML profile's
-// attributes, only href is left that makes the browser fetch. One call for
-// the whole document keeps HTML that spans markdown (<details> around
-// paragraphs) one element.
+// sanitize keeps plain HTML; the content of a dropped presentational element
+// stays. href is the one fetching attribute left, which removeLinks handles.
+// One call for the whole document keeps HTML that spans markdown (<details>
+// around paragraphs) one element.
 function sanitize(html: string): DocumentFragment {
   return DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true },

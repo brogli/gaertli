@@ -1,4 +1,5 @@
 import type { Mermaid } from 'mermaid'
+import { isDark } from '@/theme/themes'
 import { removeLinks } from './markdownPreview'
 
 // Render ids are unique in the page, so the old and the new side never share one.
@@ -23,7 +24,7 @@ export async function drawDiagrams(root: ParentNode): Promise<void> {
     securityLevel: 'strict',
     // A failed render throws instead of drawing an error diagram into the page.
     suppressErrorRendering: true,
-    theme: document.documentElement.classList.contains('gaertli-dark') ? 'dark' : 'default',
+    theme: isDark() ? 'dark' : 'default',
     // Labels are svg text: mermaid cleans html labels with DOMPurify's
     // defaults, which keep forms, buttons and style attributes.
     htmlLabels: false,
