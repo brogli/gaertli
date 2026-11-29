@@ -307,6 +307,20 @@ describe('MarkdownDiffPreview diagrams', () => {
     ])
   })
 
+  it('leaves a mermaid-marked code element outside a fence as text', async () => {
+    const wrapper = await mountDrawn(
+      diffFileFixture({
+        path: 'a.md',
+        oldContent: 'a <code data-lang="mermaid">graph x</code> b\n',
+        newContent: 'c <code data-lang="mermaid">graph x</code> d\n',
+        hunks: [hunk(1, 1, 1, 1)],
+      }),
+    )
+
+    expect(texts(wrapper.element.querySelectorAll('p'))).toEqual(['a graph x b', 'c graph x d'])
+    expect(wrapper.element.querySelector('svg')).toBeNull()
+  })
+
   it('shows an invalid diagram as its source with the error below it, as text', async () => {
     mermaid.render.mockRejectedValue(new Error('Parse error on line 1: <b>x</b>'))
     const wrapper = await mountDrawn(changedDiagram)
