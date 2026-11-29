@@ -1,12 +1,3 @@
 # IDs whose tests are still owed. The change that adds an ID's test removes
 # its line in the same commit; task trace fails otherwise.
-FR-DIFF-25
-FR-DIFF-26
-FR-DIFF-27
-FR-DIFF-28
-FR-DIFF-29
-FR-DIFF-30
 FR-DIFF-31
-FR-DIFF-32
-FR-DIFF-33
-FR-DIFF-34

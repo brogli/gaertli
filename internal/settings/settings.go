@@ -48,6 +48,7 @@ type Preferences struct {
 	AutoFetchIntervalMinutes int           `json:"autoFetchIntervalMinutes"` // 0 = disabled
 	Theme                    Theme         `json:"theme"`
 	IgnoreWhitespace         bool          `json:"ignoreWhitespace"` // the diff view's whitespace toggle
+	MarkdownPreview          bool          `json:"markdownPreview"`  // markdown diffs open as rendered preview
 	DebugMode                bool          `json:"debugMode"`        // each window shows the debug strip
 
 	// WorktreeFolders is the base folder for new worktrees, keyed by

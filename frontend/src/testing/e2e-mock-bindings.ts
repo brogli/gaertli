@@ -31,7 +31,7 @@ import {
 import type { LogPathInfo } from '../../bindings/github.com/brogli/gaertli/internal/app/models'
 import { branchFixture } from '@/testing/fixtures/branch'
 import { changedFilesFixture } from '@/testing/fixtures/changes'
-import { diffFileFixture, hunk } from '@/testing/fixtures/diff'
+import { diffFileFixture, hunk, markdownDiffFixture } from '@/testing/fixtures/diff'
 import { scrollConflictFixture } from '@/testing/fixtures/conflicts'
 import { jobFixture } from '@/testing/fixtures/job'
 import { LOG_ROWS_FIXTURE } from '@/testing/fixtures/log-rows'
@@ -252,6 +252,7 @@ const DIFF_FILE_FIXTURE = diffFileFixture({
 declare global {
   interface Window {
     __e2eLogRowsCalls: Array<{ from: number; to: number }>
+    __e2eMarkdownEdited?: boolean
     _wails?: {
       dispatchWailsEvent?: (event: { name: string; data: unknown; sender: string }) => void
     }
@@ -395,8 +396,14 @@ export const Facade = {
     return delay([{ path: DIFF_FILE_FIXTURE.path, status: 'M' }])
   },
 
-  DiffRange(): Promise<DiffFile> {
-    return delay(DIFF_FILE_FIXTURE)
+  DiffRange(_wt: WorktreeID, _from: string, _to: string, path: string): Promise<DiffFile> {
+    if (!path.endsWith('.md')) return delay(DIFF_FILE_FIXTURE)
+    const file = markdownDiffFixture()
+    // A test sets the flag to have a reload answer with an edited paragraph.
+    if (window.__e2eMarkdownEdited)
+      file.newContent =
+        file.newContent?.replace('new first paragraph', 'edited first paragraph') ?? ''
+    return delay(file)
   },
 
   Conflict(): Promise<ConflictFile> {
