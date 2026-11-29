@@ -1,9 +1,25 @@
 import { fileURLToPath } from 'node:url'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 import wails from '@wailsio/runtime/plugins/vite'
 import VueI18nPlugin from '@intlify/unplugin-vue-i18n/vite'
+
+// devServerCsp lets the dev server's pages reach its HMR websocket. Under
+// wails3 dev a page's origin is wails://localhost:<port>, which 'self' does
+// not match for ws:. Builds keep index.html's policy as it is.
+function devServerCsp(): Plugin {
+  return {
+    name: 'dev-server-csp',
+    apply: 'serve',
+    transformIndexHtml: (html, { server }) => {
+      const policy = "default-src 'self';"
+      if (!html.includes(policy)) throw new Error(`index.html has no "${policy}" to extend`)
+      const port = server?.config.server.port
+      return html.replace(policy, `${policy} connect-src 'self' ws://localhost:${port};`)
+    },
+  }
+}
 
 export default defineConfig(({ mode }) => ({
   server: {
@@ -19,6 +35,7 @@ export default defineConfig(({ mode }) => ({
   // vue-i18n's runtime-only build on a production build, so no message
   // string is ever compiled with eval at runtime (CSP-safe).
   plugins: [
+    devServerCsp(),
     vue(),
     tailwindcss(),
     wails('./bindings'),
