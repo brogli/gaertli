@@ -14,7 +14,7 @@ export async function drawDiagrams(root: ParentNode): Promise<void> {
   const run = (runs.get(root) ?? 0) + 1
   runs.set(root, run)
   const stale = () => runs.get(root) !== run
-  const blocks = [...root.querySelectorAll<HTMLElement>('code[data-lang="mermaid"]')]
+  const blocks = [...root.querySelectorAll<HTMLElement>('pre > code[data-lang="mermaid"]')]
   if (!blocks.length) return
   const mermaid = (await import('mermaid')).default
   if (stale()) return
