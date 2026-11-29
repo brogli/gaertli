@@ -142,6 +142,16 @@ tasks:
     cmds:
       - go run ./tools/licensecheck -out {{.OUT}}
 
+  notices:
+    summary: Writes the third-party notices into bin/ for every package to ship
+    run: once
+    deps:
+      - task: common:install:frontend:deps
+    cmds:
+      - mkdir -p {{.BIN_DIR}}
+      - task: licence-check
+        vars: { OUT: '{{.BIN_DIR}}/THIRD-PARTY-NOTICES.txt' }
+
   release:dry-run:
     summary:
       Builds this platform's release artifact and licence notices into dist/, mirroring release.yml

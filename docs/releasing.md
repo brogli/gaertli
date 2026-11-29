@@ -10,7 +10,8 @@
 
 ## Packages
 
-The app needs only git and the platform's web view, and no package bundles either.
+The app needs only git and the platform's web view, and no package bundles either. Every download
+carries the third-party notices, `THIRD-PARTY-NOTICES.txt`.
 
 - **Windows**: an installer (no administrator rights, per user) and a portable zip. Both carry a
   `gaertli` command for Windows and WSL terminals that starts the app and returns at once
