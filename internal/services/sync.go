@@ -164,7 +164,7 @@ func (c *Core) startPull(ctx context.Context, id core.WorktreeID, mode core.Pull
 		return "", err
 	}
 	jobID := wt.Repo.Jobs().Start(ctx, core.PullJob, func(ctx context.Context, progress jobs.Progress) (any, error) {
-		if _, err := runRemote(ctx, wt, []string{"fetch", "--prune", "--progress"}, progress); err != nil {
+		if _, err := runRemote(ctx, wt, []string{"fetch", "--prune", "--no-prune-tags", "--progress"}, progress); err != nil {
 			return nil, err
 		}
 		wt.Lock()

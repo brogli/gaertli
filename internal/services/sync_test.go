@@ -1,4 +1,4 @@
-// Requirements: FR-SYNC-01, FR-SYNC-15, FR-SYNC-16, FR-SYNC-02, FR-SYNC-03, FR-SYNC-04, FR-SYNC-05, FR-SYNC-08, FR-SYNC-09, FR-SYNC-12, FR-SYNC-13, FR-SYNC-14, FR-UPD-01, FR-UPD-03, FR-UPD-04, FR-UPD-05, FR-UX-11, QA-COMP-01, QA-SEC-02
+// Requirements: FR-SYNC-01, FR-SYNC-15, FR-SYNC-16, FR-SYNC-17, FR-SYNC-02, FR-SYNC-03, FR-SYNC-04, FR-SYNC-05, FR-SYNC-08, FR-SYNC-09, FR-SYNC-12, FR-SYNC-13, FR-SYNC-14, FR-UPD-01, FR-UPD-03, FR-UPD-04, FR-UPD-05, FR-UX-11, QA-COMP-01, QA-SEC-02
 
 package services
 
@@ -683,6 +683,23 @@ func TestPullMergeFastForwardsWhenUpstreamIsAhead(t *testing.T) {
 
 	if got := gittest.HeadSHA(t, repo.Dir); got != upstreamTip {
 		t.Errorf("HEAD = %q, want fast-forwarded to upstream tip %q", got, upstreamTip)
+	}
+}
+
+func TestPullKeepsLocalTagsWhateverGitsTagPruningSettingsSay(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"fetch.pruneTags", "remote.origin.pruneTags"} {
+		repo, origin := trackedOriginFixture(t)
+		gittest.Run(t, repo.Dir, "config", key, "true")
+		gittest.Run(t, repo.Dir, "tag", "mine")
+		remoteAppendCommit(t, origin, "upstream.txt", "u", "upstream commit")
+
+		c, wt := openWorktree(t, repo.Dir)
+		waitForJobDone(t, c, wt, jobID(t)(c.Pull(t.Context(), wt, core.PullMerge)))
+
+		if _, ok := refSHA(t, repo.Dir, "refs/tags/mine"); !ok {
+			t.Errorf("with %s=true: refs/tags/mine is gone, want kept", key)
+		}
 	}
 }
 

@@ -16,8 +16,9 @@ type Sync interface {
 	// "job:update".
 	Fetch(ctx context.Context, wt WorktreeID, remote string) (string, error)
 
-	// Pull fetches the current branch's upstream without a lock, then
-	// merges or rebases under wt's write lock, as one job. The step equals
+	// Pull fetches the current branch's upstream without a lock, removing
+	// no local tag, as Fetch, then merges or rebases under wt's write lock,
+	// as one job. The step equals
 	// git pull --no-rebase or --rebase with the user's config: the merge
 	// follows pull.ff, the rebase uses the fork point. Detached or without
 	// an upstream, git's refusal surfaces as-is. A stop mid-way is Code
