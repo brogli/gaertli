@@ -18,14 +18,15 @@ import (
 // generous on purpose: the job's own cancel through ctx is the real limit.
 const remoteTimeout = time.Hour
 
-// runRemote runs a --progress remote call in wt live, reporting every
+// runRemote runs call, a --progress remote call, in wt live, reporting every
 // parsed line, and classifies a failed sign-in with remapAuthFailed. A line
 // with no percent keeps the last known percent and updates only the
 // message, so a status line between two percent phases never blanks the
 // job's progress bar.
-func runRemote(ctx context.Context, wt *session.Worktree, args []string, progress jobs.Progress) (git.Result, error) {
+func runRemote(ctx context.Context, wt *session.Worktree, call git.Call, progress jobs.Progress) (git.Result, error) {
 	percent := -1
-	result, err := wt.Runner.StreamErr(ctx, git.Call{Dir: wt.Path, Args: args, Timeout: remoteTimeout}, func(line []byte) error {
+	call.Dir, call.Timeout = wt.Path, remoteTimeout
+	result, err := wt.Runner.StreamErr(ctx, call, func(line []byte) error {
 		if p, message, ok := git.ParseProgressLine(line); ok {
 			percent = p
 			progress(percent, message)
@@ -43,17 +44,109 @@ func (c *Core) Fetch(ctx context.Context, id core.WorktreeID, remote string) (st
 	if err != nil {
 		return "", err
 	}
-	args := []string{"fetch", "--prune", "--progress"}
+	jobID := wt.Repo.Jobs().StartForRemote(ctx, core.FetchJob, remote, func(ctx context.Context, progress jobs.Progress) (any, error) {
+		return fetch(ctx, wt, remote, progress)
+	})
+	return string(jobID), nil
+}
+
+// fetchTagsEnv is the environment variable fetchTagsConfig sets each
+// remote's remote.<name>.tagOpt from.
+const fetchTagsEnv = "GAERTLI_FETCH_TAGS"
+
+// fetch is Fetch's job: fetch --prune of remote, or of every remote if "",
+// with every tag of each remote whose tagOpt is unset. A failure that is
+// only local tags the remote moved ends done, naming them.
+func fetch(ctx context.Context, wt *session.Worktree, remote string, progress jobs.Progress) (any, error) {
+	remotes := []string{remote}
+	if remote == "" {
+		var err error
+		if remotes, err = remoteNames(ctx, wt.Runner, wt.Path); err != nil {
+			return nil, err
+		}
+	}
+	args, err := fetchTagsConfig(ctx, wt.Runner, wt.Path, remotes)
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, "fetch", "--porcelain", "--prune", "--progress")
 	if remote == "" {
 		args = append(args, "--all")
 	} else {
 		args = append(args, remote)
 	}
-	jobID := wt.Repo.Jobs().StartForRemote(ctx, core.FetchJob, remote, func(ctx context.Context, progress jobs.Progress) (any, error) {
-		_, err := runRemote(ctx, wt, args, progress)
+	result, err := runRemote(ctx, wt, git.Call{Args: args, Env: []string{fetchTagsEnv + "=--tags"}}, progress)
+	kept := keptTags(result)
+	if err != nil && (len(kept) == 0 || !onlyTagsRejected(err, result)) {
 		return nil, err
-	})
-	return string(jobID), nil
+	}
+	return core.FetchResult{KeptTags: kept}, nil
+}
+
+// fetchTagsConfig is the git options, to go before "fetch", that set
+// remote.<name>.tagOpt to fetchTagsEnv's value for each of remotes that has
+// no tagOpt of its own. --config-env, unlike -c, takes a name containing
+// "=", which a remote's may.
+func fetchTagsConfig(ctx context.Context, r git.Runner, dir string, remotes []string) ([]string, error) {
+	var args []string
+	for _, name := range remotes {
+		key := "remote." + name + ".tagOpt"
+		opt, err := configValue(ctx, r, dir, key)
+		if err != nil {
+			return nil, err
+		}
+		if opt == "" {
+			args = append(args, "--config-env="+key+"="+fetchTagsEnv)
+		}
+	}
+	return args, nil
+}
+
+// keptTags are the short names, sorted, of the local tags a fetch
+// --porcelain refused to move.
+func keptTags(result git.Result) []string {
+	var kept []string
+	for line := range strings.Lines(string(result.Stdout)) {
+		if tag, ok := keptTag(line); ok {
+			kept = append(kept, tag)
+		}
+	}
+	slices.Sort(kept)
+	return slices.Compact(kept)
+}
+
+// keptTag is the short name of the tag a fetch --porcelain line
+// ("<flag> <old> <new> <ref>") refused to move, if it is one: flag "!" on
+// an existing ref under refs/tags/. A tag fetch never forces, so that is
+// always git's "would clobber existing tag".
+func keptTag(line string) (string, bool) {
+	fields := strings.Fields(line)
+	if len(fields) != 4 || fields[0] != "!" || strings.Trim(fields[1], "0") == "" {
+		return "", false
+	}
+	return strings.CutPrefix(fields[3], "refs/tags/")
+}
+
+// onlyTagsRejected reports whether a failed fetch --porcelain failed only
+// for keptTags: git's own failure, every "!" line a kept tag, and no stderr
+// line saying anything else went wrong. With several remotes, git adds
+// "error: could not fetch <remote>" for each that had a refused ref.
+func onlyTagsRejected(err error, result git.Result) bool {
+	if gitFailure(err) == nil {
+		return false
+	}
+	for line := range strings.Lines(string(result.Stdout)) {
+		if _, kept := keptTag(line); strings.HasPrefix(line, "!") && !kept {
+			return false
+		}
+	}
+	for line := range strings.Lines(string(result.Stderr)) {
+		if strings.HasPrefix(line, "fatal:") ||
+			strings.HasPrefix(line, "error:") && !strings.HasPrefix(line, "error: could not fetch ") {
+			return false
+		}
+	}
+	return true
 }
 
 // Pull implements core.API.
@@ -78,7 +171,7 @@ func (c *Core) startPull(ctx context.Context, id core.WorktreeID, mode core.Pull
 		return "", err
 	}
 	jobID := wt.Repo.Jobs().Start(ctx, core.PullJob, func(ctx context.Context, progress jobs.Progress) (any, error) {
-		if _, err := runRemote(ctx, wt, []string{"fetch", "--prune", "--progress"}, progress); err != nil {
+		if _, err := runRemote(ctx, wt, git.Call{Args: []string{"fetch", "--prune", "--progress"}}, progress); err != nil {
 			return nil, err
 		}
 		wt.Lock()
@@ -117,7 +210,7 @@ func (c *Core) startPushJob(ctx context.Context, id core.WorktreeID, kind core.J
 		return "", err
 	}
 	jobID := wt.Repo.Jobs().Start(ctx, kind, func(ctx context.Context, progress jobs.Progress) (any, error) {
-		result, err := runRemote(ctx, wt, args, progress)
+		result, err := runRemote(ctx, wt, git.Call{Args: args}, progress)
 		return nil, classifyPushRejection(err, result, firstPush)
 	})
 	return string(jobID), nil
@@ -269,7 +362,7 @@ func branchMoved(ctx context.Context, wt *session.Worktree, b branchUpstream) (a
 // else stays plain GitFailed.
 func fetchIntoLocalBranch(ctx context.Context, wt *session.Worktree, b branchUpstream, progress jobs.Progress) error {
 	args := []string{"fetch", "--progress", b.remote, b.upstreamRef + ":refs/heads/" + b.name}
-	result, err := runRemote(ctx, wt, args, progress)
+	result, err := runRemote(ctx, wt, git.Call{Args: args}, progress)
 	return classifyDivergedFetch(err, result, b.name)
 }
 

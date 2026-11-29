@@ -124,6 +124,7 @@
     "updateBranchFailed": "Updating \"{branch}\" failed.",
     "branchUpdated": "Updated {branch}: {n} commit, {from} → {to} | Updated {branch}: {n} commits, {from} → {to}",
     "branchUpToDate": "{branch} is up to date",
+    "keptTags": "Kept your tag {tags}: the remote has it on another commit. | Kept your tags {tags}: the remote has them on other commits.",
     "conflictStopped": "{operation} stopped on conflicts",
     "continue": "Continue",
     "skip": "Skip",

@@ -45,6 +45,9 @@ export function useJobNotices(actions: JobNoticeActions): void {
   const refs = useBranchesStore()
   const { show, clear } = useNotices()
   const t = i18n.global.t
+  // lastKeptTags is the kept tags the last ended fetch named, joined: a
+  // tag stays kept until the user acts, so each auto-fetch names it again.
+  let lastKeptTags = ''
 
   jobs.$onAction(({ name, args }) => {
     if (name !== 'upsert') return
@@ -62,6 +65,7 @@ export function useJobNotices(actions: JobNoticeActions): void {
   // endNotice is the notice job ended with and its kind, or null for none.
   function endNotice(job: JobInfo): [kind: string, notice: AppNotice] | null {
     if (job.kind === JobKind.UpdateBranchJob) return updateNotice(job)
+    if (job.kind === JobKind.FetchJob && job.state === JobState.JobDone) return keptTagsNotice(job)
     const error = job.error
     if (job.state !== JobState.JobFailed || !error) return null
     const push = job.kind === JobKind.PushJob || job.kind === JobKind.ForcePushJob
@@ -84,6 +88,20 @@ export function useJobNotices(actions: JobNoticeActions): void {
     }
     // A sync failure no other notice explains, e.g. a failed sign-in.
     return EXPLAINED_ELSEWHERE.includes(error.code) ? null : ['sync-failure', errorNotice(error)]
+  }
+
+  // keptTagsNotice names the local tags a fetch kept although the remote
+  // has them on other commits, unless the last fetch named the same.
+  function keptTagsNotice(job: JobInfo): [kind: string, notice: AppNotice] | null {
+    const tags = job.fetchResult?.keptTags ?? []
+    const joined = tags.join(', ')
+    if (joined === lastKeptTags) return null
+    lastKeptTags = joined
+    if (tags.length === 0) return null
+    return [
+      'kept-tags',
+      { severity: 'warn', summary: t('notices.keptTags', { tags: joined }, tags.length) },
+    ]
   }
 
   // updateNotice is a branch update's result: its commits, up to date, or

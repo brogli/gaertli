@@ -1,4 +1,4 @@
-// Requirements: FR-CONF-09, FR-SYNC-04, FR-SYNC-08, FR-SYNC-09, FR-SYNC-13, FR-UPD-05, FR-UX-01, FR-UX-12, FR-UX-15, FR-UX-16, FR-UX-28
+// Requirements: FR-CONF-09, FR-SYNC-04, FR-SYNC-08, FR-SYNC-09, FR-SYNC-13, FR-SYNC-16, FR-UPD-05, FR-UX-01, FR-UX-12, FR-UX-15, FR-UX-16, FR-UX-28
 import { flushPromises, mount, type DOMWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -52,6 +52,17 @@ const upToDate = {
   from: 'abc1234full',
   to: 'abc1234full',
   commits: 0,
+}
+
+// keptTagsFetchJob is a fetch that ended done, keeping local tags tags the
+// remote has on other commits.
+function keptTagsFetchJob(id: string, tags: string[]): JobInfo {
+  return jobFixture({
+    id,
+    state: JobState.JobDone,
+    progress: 100,
+    fetchResult: { keptTags: tags },
+  })
 }
 
 // branchUpdateJob is a branch update of feature that ended up to date.
@@ -289,10 +300,52 @@ describe('useJobNotices', () => {
     expect(notice.text()).toContain('could not update')
   })
 
+  it('a fetch that kept local tags the remote moved names them', async () => {
+    const notice = await mountWithNotices()
+
+    useSyncStore().upsert(keptTagsFetchJob('j1', ['v1', 'v2']))
+    await nextTick()
+
+    expect(notice.text()).toContain('Kept your tags v1, v2')
+  })
+
+  it('a later fetch keeping the same tags shows no new notice; one keeping others does', async () => {
+    const notice = await mountWithNotices()
+    const jobs = useSyncStore()
+    jobs.upsert(keptTagsFetchJob('j1', ['v1']))
+    await flushPromises()
+    await notice.get('.p-toast-close-button').trigger('click')
+    await flushPromises()
+
+    jobs.upsert(keptTagsFetchJob('j2', ['v1']))
+    await flushPromises()
+    expect(notice.find('.p-toast-message').exists()).toBe(false)
+
+    jobs.upsert(keptTagsFetchJob('j3', ['v1', 'v2']))
+    await flushPromises()
+    expect(notice.text()).toContain('Kept your tags v1, v2')
+  })
+
+  it('a fetch keeping no tags lets the next one keeping tags show them again', async () => {
+    const notice = await mountWithNotices()
+    const jobs = useSyncStore()
+    jobs.upsert(keptTagsFetchJob('j1', ['v1']))
+    await flushPromises()
+    await notice.get('.p-toast-close-button').trigger('click')
+    jobs.upsert(jobFixture({ id: 'j2', state: JobState.JobDone, progress: 100 }))
+    await flushPromises()
+
+    jobs.upsert(keptTagsFetchJob('j3', ['v1']))
+    await flushPromises()
+
+    expect(notice.text()).toContain('Kept your tag v1')
+  })
+
   const endedJobs: [string, JobInfo][] = [
     ['a rejected push', rejectedPushJob(Code.PushRejected)],
     ['a pull blocked by local changes', blockedPullJob],
     ['a failed fetch', failedFetchJob],
+    ['a fetch that kept tags', keptTagsFetchJob('j1', ['v1'])],
     ['a branch update', branchUpdateJob()],
   ]
 

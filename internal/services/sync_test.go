@@ -1,4 +1,4 @@
-// Requirements: FR-SYNC-01, FR-SYNC-02, FR-SYNC-03, FR-SYNC-04, FR-SYNC-05, FR-SYNC-08, FR-SYNC-09, FR-SYNC-12, FR-SYNC-13, FR-SYNC-14, FR-UPD-01, FR-UPD-03, FR-UPD-04, FR-UPD-05, FR-UX-11, QA-COMP-01, QA-SEC-02
+// Requirements: FR-SYNC-01, FR-SYNC-15, FR-SYNC-16, FR-SYNC-02, FR-SYNC-03, FR-SYNC-04, FR-SYNC-05, FR-SYNC-08, FR-SYNC-09, FR-SYNC-12, FR-SYNC-13, FR-SYNC-14, FR-UPD-01, FR-UPD-03, FR-UPD-04, FR-UPD-05, FR-UX-11, QA-COMP-01, QA-SEC-02
 
 package services
 
@@ -555,6 +555,103 @@ func TestFetchAllUpdatesEveryRemote(t *testing.T) {
 	}
 	if got, _ := refSHA(t, repo.Dir, "refs/remotes/b/master"); core.SHA(got) != bTip {
 		t.Errorf("refs/remotes/b/master = %q, want %q", got, bTip)
+	}
+}
+
+// remoteTag pushes tag from a throwaway clone of remoteDir, on a new commit
+// no branch of remoteDir reaches, as a branch that was squash-merged and
+// deleted leaves its tags. If the clone already has tag, it moves. Returns
+// the tagged commit.
+func remoteTag(t *testing.T, remoteDir, tag string) core.SHA {
+	t.Helper()
+	parent := t.TempDir()
+	clone := filepath.Join(parent, "clone")
+	gittest.Run(t, parent, "clone", remoteDir, clone)
+	gittest.Commit(t, clone, "side.txt", tag, "side commit")
+	gittest.Run(t, clone, "tag", "--force", tag)
+	gittest.Run(t, clone, "push", "--force", "origin", "refs/tags/"+tag)
+	return gittest.HeadSHA(t, clone)
+}
+
+// fetchTagsFixture sets up a repo with remote "origin" holding master.
+func fetchTagsFixture(t *testing.T) (repo *gittest.Repo, origin string) {
+	t.Helper()
+	repo = gittest.New(t)
+	gittest.Commit(t, repo.Dir, "seed.txt", "x", "seed")
+	origin = bareRemote(t, repo, "origin")
+	gittest.Run(t, repo.Dir, "push", "-u", "origin", "master")
+	return repo, origin
+}
+
+func TestFetchGetsTagsNoBranchLeadsToAndKeepsLocalOnes(t *testing.T) {
+	t.Parallel()
+	for _, remote := range []string{"origin", ""} {
+		repo, origin := fetchTagsFixture(t)
+		tagged := remoteTag(t, origin, "v1-rc")
+		gittest.Run(t, repo.Dir, "tag", "mine")
+
+		c, wt := openWorktree(t, repo.Dir)
+		waitForJobDone(t, c, wt, jobID(t)(c.Fetch(t.Context(), wt, remote)))
+
+		if got, ok := refSHA(t, repo.Dir, "refs/tags/v1-rc"); !ok || core.SHA(got) != tagged {
+			t.Errorf("fetching %q: refs/tags/v1-rc = %q, %v, want %q", remote, got, ok, tagged)
+		}
+		if _, ok := refSHA(t, repo.Dir, "refs/tags/mine"); !ok {
+			t.Errorf("fetching %q: refs/tags/mine is gone, want kept", remote)
+		}
+	}
+}
+
+func TestFetchLeavesTagsToARemoteWhoseConfigSaysWhichToFetch(t *testing.T) {
+	t.Parallel()
+	repo, origin := fetchTagsFixture(t)
+	other := bareRemote(t, repo, "other.fork")
+	gittest.Run(t, repo.Dir, "push", "other.fork", "master")
+	gittest.Run(t, repo.Dir, "config", "remote.origin.tagOpt", "--no-tags")
+	remoteTag(t, origin, "from-origin")
+	otherTagged := remoteTag(t, other, "from-other")
+
+	c, wt := openWorktree(t, repo.Dir)
+	waitForJobDone(t, c, wt, jobID(t)(c.Fetch(t.Context(), wt, "")))
+
+	if _, ok := refSHA(t, repo.Dir, "refs/tags/from-origin"); ok {
+		t.Error("refs/tags/from-origin fetched, want none from a remote with tagOpt --no-tags")
+	}
+	if got, ok := refSHA(t, repo.Dir, "refs/tags/from-other"); !ok || core.SHA(got) != otherTagged {
+		t.Errorf("refs/tags/from-other = %q, %v, want %q", got, ok, otherTagged)
+	}
+}
+
+func TestFetchKeepsALocalTagTheRemoteMovedAndNamesItUnlessAnotherRemoteFails(t *testing.T) {
+	t.Parallel()
+	repo, origin := fetchTagsFixture(t)
+	gittest.Run(t, repo.Dir, "tag", "v1")
+	gittest.Run(t, repo.Dir, "push", "origin", "v1")
+	local := gittest.HeadSHA(t, repo.Dir)
+	remoteTag(t, origin, "v1")
+	newTip := remoteAppendCommit(t, origin, "next.txt", "n", "next")
+	tagged := remoteTag(t, origin, "v2")
+
+	c, wt := openWorktree(t, repo.Dir)
+	job := waitForJobDone(t, c, wt, jobID(t)(c.Fetch(t.Context(), wt, "")))
+
+	if job.FetchResult == nil || !slices.Equal(job.FetchResult.KeptTags, []string{"v1"}) {
+		t.Errorf("job.FetchResult = %+v, want KeptTags [v1]", job.FetchResult)
+	}
+	if got, _ := refSHA(t, repo.Dir, "refs/tags/v1"); core.SHA(got) != local {
+		t.Errorf("refs/tags/v1 = %q, want kept at %q", got, local)
+	}
+	if got, _ := refSHA(t, repo.Dir, "refs/remotes/origin/master"); core.SHA(got) != newTip {
+		t.Errorf("refs/remotes/origin/master = %q, want %q", got, newTip)
+	}
+	if got, _ := refSHA(t, repo.Dir, "refs/tags/v2"); core.SHA(got) != tagged {
+		t.Errorf("refs/tags/v2 = %q, want %q", got, tagged)
+	}
+
+	gittest.Run(t, repo.Dir, "remote", "add", "gone", filepath.Join(t.TempDir(), "missing.git"))
+	failed := waitForJobState(t, c, wt, jobID(t)(c.Fetch(t.Context(), wt, "")), core.JobFailed)
+	if failed.Error == nil || failed.FetchResult != nil {
+		t.Errorf("with an unreachable remote too: Error %+v, FetchResult %+v, want the failure only", failed.Error, failed.FetchResult)
 	}
 }
 
