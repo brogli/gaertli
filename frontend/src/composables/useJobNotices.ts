@@ -45,6 +45,9 @@ export function useJobNotices(actions: JobNoticeActions): void {
   const refs = useBranchesStore()
   const { show, clear } = useNotices()
   const t = i18n.global.t
+  // lastKeptTags maps a fetch's remote ('' for all) to the kept tags its
+  // last ended fetch named, joined.
+  const lastKeptTags = new Map<string, string>()
 
   jobs.$onAction(({ name, args }) => {
     if (name !== 'upsert') return
@@ -62,6 +65,7 @@ export function useJobNotices(actions: JobNoticeActions): void {
   // endNotice is the notice job ended with and its kind, or null for none.
   function endNotice(job: JobInfo): [kind: string, notice: AppNotice] | null {
     if (job.kind === JobKind.UpdateBranchJob) return updateNotice(job)
+    if (job.kind === JobKind.FetchJob && job.state === JobState.JobDone) return keptTagsNotice(job)
     const error = job.error
     if (job.state !== JobState.JobFailed || !error) return null
     const push = job.kind === JobKind.PushJob || job.kind === JobKind.ForcePushJob
@@ -84,6 +88,22 @@ export function useJobNotices(actions: JobNoticeActions): void {
     }
     // A sync failure no other notice explains, e.g. a failed sign-in.
     return EXPLAINED_ELSEWHERE.includes(error.code) ? null : ['sync-failure', errorNotice(error)]
+  }
+
+  // keptTagsNotice names the local tags a fetch kept although the remote
+  // has them on other commits, unless the last fetch of the same remote
+  // named the same.
+  function keptTagsNotice(job: JobInfo): [kind: string, notice: AppNotice] | null {
+    const tags = job.fetchResult?.keptTags ?? []
+    const joined = tags.join(', ')
+    const remote = job.remote ?? ''
+    if (joined === (lastKeptTags.get(remote) ?? '')) return null
+    lastKeptTags.set(remote, joined)
+    if (tags.length === 0) return null
+    return [
+      'kept-tags',
+      { severity: 'warn', summary: t('notices.keptTags', { tags: joined }, tags.length) },
+    ]
   }
 
   // updateNotice is a branch update's result: its commits, up to date, or
@@ -120,7 +140,7 @@ export function useJobNotices(actions: JobNoticeActions): void {
 // STALE_NOTICES are the kinds of notice an update of a sync job makes
 // stale, by the job's kind.
 const STALE_NOTICES: Partial<Record<JobKind, string[]>> = {
-  [JobKind.FetchJob]: ['sync-failure'],
+  [JobKind.FetchJob]: ['kept-tags', 'sync-failure'],
   [JobKind.PushJob]: ['rejection', 'sync-failure'],
   [JobKind.ForcePushJob]: ['rejection', 'sync-failure'],
   [JobKind.PullJob]: ['rejection', 'pull-blocked', 'sync-failure'],

@@ -85,7 +85,7 @@ func waitForJobState(t *testing.T, c *Core, wt core.WorktreeID, id string, state
 
 // waitForJobDone waits for job id to end and fails the test unless it ended
 // done.
-func waitForJobDone(t *testing.T, c *Core, wt core.WorktreeID, id string) {
+func waitForJobDone(t *testing.T, c *Core, wt core.WorktreeID, id string) core.JobInfo {
 	t.Helper()
 	job := waitForJob(t, c, wt, func(j core.JobInfo) bool {
 		return j.ID == id && (j.State == core.JobDone || j.State == core.JobFailed)
@@ -93,6 +93,7 @@ func waitForJobDone(t *testing.T, c *Core, wt core.WorktreeID, id string) {
 	if job.State != core.JobDone {
 		t.Fatalf("job failed: %+v, want done", job.Error)
 	}
+	return job
 }
 
 // jobID returns a func taking a job start's results: the job's id, or the

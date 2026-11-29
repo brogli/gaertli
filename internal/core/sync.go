@@ -7,11 +7,18 @@ import "context"
 type Sync interface {
 	// Fetch fetches remote, or every remote if "", pruning gone branches,
 	// as a job outside the write queues: it touches only refs and objects.
-	// Returns the job id; the result arrives via "job:update".
+	// It fetches every tag of a remote whose remote.<name>.tagOpt is unset,
+	// and removes no local tag, whatever tag-pruning config says; only a
+	// remote whose own fetch refspec names refs/tags/ prunes and moves tags
+	// as that refspec says. A local tag the remote has on another commit
+	// stays; if that is the only failure, the job ends done, naming the tag
+	// in its FetchResult. Returns the job id; the result arrives via
+	// "job:update".
 	Fetch(ctx context.Context, wt WorktreeID, remote string) (string, error)
 
-	// Pull fetches the current branch's upstream without a lock, then
-	// merges or rebases under wt's write lock, as one job. The step equals
+	// Pull fetches the current branch's upstream without a lock, removing
+	// no local tag, as Fetch, then merges or rebases under wt's write lock,
+	// as one job. The step equals
 	// git pull --no-rebase or --rebase with the user's config: the merge
 	// follows pull.ff, the rebase uses the fork point. Detached or without
 	// an upstream, git's refusal surfaces as-is. A stop mid-way is Code
@@ -113,6 +120,15 @@ type JobInfo struct {
 	Message  string              `json:"message"`
 	Error    *Error              `json:"error,omitempty"`  // set only when State is JobFailed
 	Result   *UpdateBranchResult `json:"result,omitempty"` // an UpdateBranchJob's, set only when State is JobDone
+
+	FetchResult *FetchResult `json:"fetchResult,omitempty"` // a FetchJob's, set only when State is JobDone
+}
+
+// FetchResult is Fetch's JobInfo.FetchResult.
+type FetchResult struct {
+	// KeptTags are the local tags, by short name and sorted, that a remote
+	// has on another commit: git leaves them as they are.
+	KeptTags []string `json:"keptTags,omitempty"`
 }
 
 // JobKind is what a job does.
