@@ -7,7 +7,8 @@ const DEFAULT_PERCENT = 100
 const STEP_PERCENT = 10
 const MIN_PERCENT = 50
 const MAX_PERCENT = 200
-// A trackpad sends a stream of wheel events for one gesture.
+// At most one step per interval: a trackpad sends a stream of wheel events
+// for one gesture.
 const WHEEL_STEP_INTERVAL_MS = 50
 
 // useZoom zooms the window's content on Ctrl+wheel and Ctrl+Plus, Minus and
@@ -45,7 +46,7 @@ export function useZoom(): void {
     window,
     'wheel',
     (event) => {
-      if (!event.ctrlKey) return
+      if (!event.ctrlKey || event.deltaY === 0) return
       event.preventDefault()
       if (!isOverlayOpen()) void stepByWheel(event.deltaY)
     },

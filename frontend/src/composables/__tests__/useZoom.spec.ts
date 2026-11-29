@@ -68,17 +68,29 @@ describe('useZoom', () => {
     expect(Window.SetZoom).not.toHaveBeenCalled()
   })
 
-  it('steps once for a burst of wheel events', async () => {
+  it('leaves a horizontal Ctrl+wheel turn to scrolling', async () => {
+    await mountZoom()
+    Window.SetZoom.mockClear()
+
+    expect(await turnWheel(0)).toBe(false)
+    expect(Window.SetZoom).not.toHaveBeenCalled()
+  })
+
+  it('steps at most once per 50 ms of wheel events', async () => {
     vi.useFakeTimers()
     await mountZoom()
 
     await turnWheel(-4)
+    vi.advanceTimersByTime(16)
     await turnWheel(-4)
+    vi.advanceTimersByTime(16)
     await turnWheel(-4)
     vi.advanceTimersByTime(1000)
     await flushPromises()
-
     expect(Window.SetZoom).toHaveBeenLastCalledWith(1.1)
+
+    await turnWheel(-4)
+    expect(Window.SetZoom).toHaveBeenLastCalledWith(1.2)
   })
 
   it('zooms in on Ctrl+Plus and Ctrl+=, out on Ctrl+Minus, and back to 100 % on Ctrl+0', async () => {
