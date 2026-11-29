@@ -24,6 +24,13 @@ describe('previewSide', () => {
     expect(lines(render('a\n\n<div>\n<b>x</b>\n</div>\n'), 'div')).toEqual(['3 5'])
   })
 
+  it('marks an HTML block whose tag the sanitizer drops, its text staying', () => {
+    const shown = render('a\n\n<center>x</center>\n')
+    expect(shown.querySelector('center')).toBeNull()
+    expect(lines(shown, '*')).toContain('3 3')
+    expect(shown.textContent).toContain('x')
+  })
+
   it('keeps a code block language and a table cell alignment without class or style', () => {
     const shown = render('```js\nx\n```\n\n| x |\n|:-:|\n| 1 |\n')
     expect(shown.querySelector('code')?.getAttribute('data-lang')).toBe('js')
