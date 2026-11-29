@@ -12,6 +12,8 @@
 - Cross-cutting paths exist once: one for confirming risky actions (QA-SAFE-01), one for core errors
   (FR-UX-01), one guard for window shortcuts.
 - Selection is the log store's one ordered list; a comparison is derived from it, not stored.
+- The zoom is one for the app (FR-UX-30): it lives in the WebView's local storage, which the windows
+  share, and each window applies it to itself. Go has no part in it.
 
 ## Main window
 
