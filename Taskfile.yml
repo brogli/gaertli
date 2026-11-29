@@ -156,6 +156,7 @@ tasks:
     summary:
       Builds this platform's release artifact and licence notices into dist/, mirroring release.yml
       without publishing
+    deps: [notices]
     vars:
       VERSION:
         sh: build/release-version.sh
@@ -166,9 +167,7 @@ tasks:
       # Command-line vars, like the workflow's environment, reach every
       # Taskfile's vars; vars passed to a called task do not.
       - '{{.TASK_EXE}} build {{OS}}:package:dryrun VERSION={{.VERSION}} COMMIT={{.COMMIT}}'
-      - task: licence-check
-        vars: { OUT: dist/THIRD-PARTY-NOTICES.txt }
-      - cp LICENSE dist/
+      - cp {{.BIN_DIR}}/THIRD-PARTY-NOTICES.txt LICENSE dist/
       - sh -c 'cd dist && sha256sum * > SHA256SUMS'
 
   bench:
