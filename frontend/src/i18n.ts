@@ -21,7 +21,7 @@ export const i18n = createI18n({
 // useI18n's own bare call picks its untyped overload, not the one reading
 // DefineLocaleMessage; every component imports this wrapper instead. t()
 // still accepts any string, so a misspelt key is no type error:
-// src/__tests__/i18n.spec.ts catches it.
+// the no-missing-keys lint rule catches it.
 export function useI18n(): TypedComposer {
   return useI18nBase<[MessageSchema], 'en'>()
 }
