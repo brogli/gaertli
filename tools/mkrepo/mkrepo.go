@@ -53,6 +53,10 @@ func Build(ctx context.Context, dir string, cfg Config) error {
 		return nil
 	}
 
+	// An inherited GIT_DIR would send every call below into another repo.
+	if err := git.UnsetRepoEnv(); err != nil {
+		return err
+	}
 	home, err := os.MkdirTemp("", "mkrepo-home")
 	if err != nil {
 		return err
