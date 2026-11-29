@@ -2,8 +2,8 @@
 
 What the app must do. How it is built is in [architecture](../architecture/README.md).
 
-Priorities: **MUST** = needed for v1. **SHOULD** = wanted, can slip. Every requirement has an ID;
-task plans and tests refer to these IDs.
+Priorities: **MUST** = the app does this. **SHOULD** = wanted, can slip. Every requirement has an
+ID; task plans and tests refer to these IDs.
 
 ## Purpose
 
@@ -56,7 +56,7 @@ offers a strong log view, commit comparison, worktree handling, and safe sync ac
 - [glossary.md](glossary.md): the domain terms used by every document, the code and the UI
   (QA-USE-03).
 
-## Out of scope for v1
+## Not yet in scope
 
 Clone · interactive rebase (beyond squash and fixup, FR-LOG-14) · stash management (beyond
 FR-SYNC-09) · tag management · blame · file history view · submodules · LFS-specific features ·
