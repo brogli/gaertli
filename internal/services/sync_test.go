@@ -592,6 +592,22 @@ func TestFetchGetsTagsNoBranchLeadsToAndKeepsLocalOnes(t *testing.T) {
 	}
 }
 
+func TestFetchKeepsLocalTagsWhateverGitsTagPruningSettingsSay(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"fetch.pruneTags", "remote.origin.pruneTags"} {
+		repo, _ := trackedOriginFixture(t)
+		gittest.Run(t, repo.Dir, "config", key, "true")
+		gittest.Run(t, repo.Dir, "tag", "mine")
+
+		c, wt := openWorktree(t, repo.Dir)
+		waitForJobDone(t, c, wt, jobID(t)(c.Fetch(t.Context(), wt, "")))
+
+		if _, ok := refSHA(t, repo.Dir, "refs/tags/mine"); !ok {
+			t.Errorf("with %s=true: refs/tags/mine is gone, want kept", key)
+		}
+	}
+}
+
 func TestFetchLeavesTagsToARemoteWhoseConfigSaysWhichToFetch(t *testing.T) {
 	t.Parallel()
 	repo, origin := trackedOriginFixture(t)

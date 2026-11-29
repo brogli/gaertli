@@ -54,11 +54,12 @@ const upToDate = {
   commits: 0,
 }
 
-// keptTagsFetchJob is a fetch that ended done, keeping local tags the
-// remote has on other commits.
-function keptTagsFetchJob(id: string, tags: string[]): JobInfo {
+// keptTagsFetchJob is a fetch of remote ('' for all) that ended done,
+// keeping local tags the remote has on other commits.
+function keptTagsFetchJob(id: string, tags: string[], remote = ''): JobInfo {
   return jobFixture({
     id,
+    remote,
     state: JobState.JobDone,
     progress: 100,
     fetchResult: { keptTags: tags },
@@ -339,6 +340,34 @@ describe('useJobNotices', () => {
     await flushPromises()
 
     expect(notice.text()).toContain('Kept your tag v1')
+  })
+
+  it('a fetch of one remote keeping no tags does not make fetching all name the same tags again', async () => {
+    const notice = await mountWithNotices()
+    const jobs = useSyncStore()
+    jobs.upsert(keptTagsFetchJob('j1', ['v1']))
+    await flushPromises()
+    await notice.get('.p-toast-close-button').trigger('click')
+    jobs.upsert(keptTagsFetchJob('j2', [], 'upstream'))
+    await flushPromises()
+
+    jobs.upsert(keptTagsFetchJob('j3', ['v1']))
+    await flushPromises()
+
+    expect(notice.find('.p-toast-message').exists()).toBe(false)
+  })
+
+  it('a later fetch clears the kept-tags notice', async () => {
+    const notice = await mountWithNotices()
+    const jobs = useSyncStore()
+    jobs.upsert(keptTagsFetchJob('j1', ['v1']))
+    await flushPromises()
+    expect(notice.text()).toContain('Kept your tag v1')
+
+    jobs.upsert(jobFixture({ id: 'j2', state: JobState.JobDone, progress: 100 }))
+    await flushPromises()
+
+    expect(notice.find('.p-toast-message').exists()).toBe(false)
   })
 
   const endedJobs: [string, JobInfo][] = [

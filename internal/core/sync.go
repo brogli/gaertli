@@ -8,9 +8,11 @@ type Sync interface {
 	// Fetch fetches remote, or every remote if "", pruning gone branches,
 	// as a job outside the write queues: it touches only refs and objects.
 	// It fetches every tag of a remote whose remote.<name>.tagOpt is unset,
-	// and never removes a local tag. A local tag the remote has on another
-	// commit stays; if that is the only failure, the job ends done, naming
-	// the tag in its FetchResult. Returns the job id; the result arrives via
+	// and removes no local tag, whatever tag-pruning config says; only a
+	// remote whose own fetch refspec names refs/tags/ prunes and moves tags
+	// as that refspec says. A local tag the remote has on another commit
+	// stays; if that is the only failure, the job ends done, naming the tag
+	// in its FetchResult. Returns the job id; the result arrives via
 	// "job:update".
 	Fetch(ctx context.Context, wt WorktreeID, remote string) (string, error)
 

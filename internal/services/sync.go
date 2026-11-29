@@ -20,10 +20,9 @@ const remoteTimeout = time.Hour
 
 // runRemote runs a --progress remote call in wt live, with env added to its
 // environment, reporting every parsed line, and classifies a failed sign-in
-// with remapAuthFailed. A line
-// with no percent keeps the last known percent and updates only the
-// message, so a status line between two percent phases never blanks the
-// job's progress bar.
+// with remapAuthFailed. A line with no percent keeps the last known percent
+// and updates only the message, so a status line between two percent
+// phases never blanks the job's progress bar.
 func runRemote(ctx context.Context, wt *session.Worktree, args []string, progress jobs.Progress, env ...string) (git.Result, error) {
 	percent := -1
 	result, err := wt.Runner.StreamErr(ctx, git.Call{Dir: wt.Path, Args: args, Env: env, Timeout: remoteTimeout}, func(line []byte) error {
@@ -55,7 +54,8 @@ func (c *Core) Fetch(ctx context.Context, id core.WorktreeID, remote string) (st
 const fetchTagsEnv = "GAERTLI_FETCH_TAGS"
 
 // fetch is Fetch's job: fetch --prune of remote, or of every remote if "",
-// with every tag of each remote whose tagOpt is unset. A failure that is
+// with every tag of each remote whose tagOpt is unset. --no-prune-tags
+// overrides fetch.pruneTags and remote.<name>.pruneTags. A failure that is
 // only local tags the remote moved ends done, naming them.
 func fetch(ctx context.Context, wt *session.Worktree, remote string, progress jobs.Progress) (any, error) {
 	remotes := []string{remote}
@@ -69,7 +69,7 @@ func fetch(ctx context.Context, wt *session.Worktree, remote string, progress jo
 	if err != nil {
 		return nil, err
 	}
-	args = append(args, "fetch", "--porcelain", "--prune", "--progress")
+	args = append(args, "fetch", "--porcelain", "--prune", "--no-prune-tags", "--progress")
 	if remote == "" {
 		args = append(args, "--all")
 	} else {
