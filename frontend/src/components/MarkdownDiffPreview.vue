@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref, toRaw, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
 import { useI18n } from '@/i18n'
 import { previewSide } from '@/lib/markdownPreview'
+import { drawDiagrams } from '@/lib/mermaidDiagrams'
 import { previewRows, type Row, type RowSide } from '@/lib/previewRows'
 import type { DiffFile } from '../../bindings/github.com/brogli/gaertli/internal/core'
 
@@ -50,6 +51,7 @@ function build(): void {
     if (heights[i]) e.style.containIntrinsicSize = `auto ${heights[i]}px`
   })
   root.value?.replaceChildren(...elements)
+  if (root.value) void drawDiagrams(root.value)
 }
 
 function rowElement(row: Row): HTMLElement {
@@ -107,8 +109,15 @@ const changeLine = (): number => (changes[current] ?? changes[0])?.line ?? 0
 onMounted(() => {
   build()
   requestAnimationFrame(() => stepChange(1))
+  themeSwitch.observe(document.documentElement, { attributeFilter: ['class'] })
 })
 watch(() => props.file, build)
+
+// A theme switch redraws the diagrams in the new theme, not the document.
+const themeSwitch = new MutationObserver(() => {
+  if (root.value) void drawDiagrams(root.value)
+})
+onBeforeUnmount(() => themeSwitch.disconnect())
 
 defineExpose({ stepChange, changeLine })
 </script>

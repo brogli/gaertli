@@ -19,7 +19,7 @@ const paragraphs = (label: string, count: number) =>
   Array.from({ length: count }, (_, i) => `${label} paragraph ${i + 1}.\n\n`).join('')
 
 // MARKDOWN_UNCHANGED is what both versions of the markdown fixture show
-// between their changes: markup the preview must tame and a link.
+// between their changes: markup the preview must tame, a link and diagrams.
 const MARKDOWN_UNCHANGED = `## Markup
 
 <details>
@@ -56,6 +56,28 @@ Inline <img src="x" onerror="window.__pwned = 'onerror'" alt="broken"> image.
 <input type="image" src="load-input.png" alt="input"> <button formaction="load-formaction">Button</button> <a ping="load-ping" href="load-link">Ping</a> <blockquote cite="load-cite">Quote</blockquote>
 
 <object data="load-object.bin"></object><embed src="load-embed.bin"><iframe src="load-frame.html"></iframe><frameset><frame src="load-frame2.html"></frameset><portal src="load-portal.html"></portal><link rel="stylesheet" href="load-link.css"><meta http-equiv="refresh" content="0;url=load-meta"><base href="https://base.example/">
+
+## Diagrams
+
+\`\`\`mermaid
+flowchart LR
+  start[Diagram start] --> label["<a href='https://example.com/label'>label link</a>"]
+  click start "https://example.com/node" "Node link"
+\`\`\`
+
+\`\`\`mermaid
+flowchart LR
+  broken -->
+\`\`\`
+
+\`\`\`mermaid
+---
+config:
+  themeCSS: ".node rect { fill: rgb(1, 2, 3) !important }"
+---
+flowchart LR
+  restyled[Restyled] --> other[Other]
+\`\`\`
 
 `
 
