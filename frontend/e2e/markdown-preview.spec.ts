@@ -1,4 +1,4 @@
-// Requirements: FR-DIFF-26, FR-DIFF-27, FR-DIFF-29, FR-DIFF-32, FR-DIFF-33, FR-DIFF-34, QA-SEC-01, QA-SEC-04
+// Requirements: FR-DIFF-26, FR-DIFF-27, FR-DIFF-29, FR-DIFF-31, FR-DIFF-32, FR-DIFF-33, FR-DIFF-34, QA-SEC-01, QA-SEC-04
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mockDiffUrl, offCentre } from './helpers'
 
@@ -119,7 +119,8 @@ test('markup that could act on the app is dropped', async ({ page }) => {
   await openPreview(page)
   const markup = preview(page)
 
-  await expect.soft(markup.locator('script, style')).toHaveCount(0)
+  // A diagram keeps the style mermaid draws it with.
+  await expect.soft(markup.locator('script, style:not(svg style)')).toHaveCount(0)
   await expect.soft(markup).not.toContainText('__pwned')
   await expect.soft(shown(markup.getByText('Overlay'))).not.toHaveAttribute('class', /./)
   await expect.soft(markup.locator('[onerror]')).toHaveCount(0)
@@ -212,4 +213,55 @@ test('a reload of the shown file keeps the scroll position', async ({ page }) =>
   await expect(preview(page).getByText('The edited first paragraph.')).toBeVisible()
   expect(await pane.evaluate((el) => el.scrollTop)).toBe(before)
   expect(await farTop()).toBeCloseTo(farBefore, 0)
+})
+
+// diagram is the shown code block, drawn or not, whose source holds text.
+const diagram = (page: Page, text: string) =>
+  shown(preview(page).locator('pre', { has: page.locator('code', { hasText: text }) }))
+
+test('a mermaid block shows as its diagram, with no link left in it', async ({ page }) => {
+  await openPreview(page)
+
+  const drawn = diagram(page, 'Diagram start')
+  await expect(drawn.locator('svg')).toContainText('Diagram start')
+  await expect(drawn.locator('svg')).toContainText('label link')
+  await expect(drawn.locator('code')).toBeHidden()
+  const links = await preview(page).evaluate((el) =>
+    [...el.querySelectorAll('svg *')].flatMap((e) =>
+      [...e.attributes].filter((a) => a.localName === 'href').map((a) => a.value),
+    ),
+  )
+  expect(links).toEqual([])
+})
+
+test("a diagram's own css does not apply", async ({ page }) => {
+  await openPreview(page)
+
+  const node = diagram(page, 'Restyled').locator('svg .node rect').first()
+  await expect(node).toBeVisible()
+  await expect(node).not.toHaveCSS('fill', 'rgb(1, 2, 3)')
+})
+
+test('an invalid mermaid block shows its source and the error', async ({ page }) => {
+  await openPreview(page)
+
+  const broken = diagram(page, 'broken -->')
+  await expect(broken).toContainText(/Parse error/)
+  await expect(broken.locator('code')).toBeVisible()
+  await expect(broken.locator('svg')).toHaveCount(0)
+  // Mermaid draws in a box of its own in the body, which a failed render must not leave behind.
+  await expect(page.locator('body > [id^="dmermaid-"]')).toHaveCount(0)
+})
+
+test('a diagram follows the app from light to dark', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await openPreview(page)
+  const node = diagram(page, 'Diagram start').locator('svg .node rect').first()
+  const fill = () => node.evaluate((el) => getComputedStyle(el).fill)
+  await expect(node).toBeVisible()
+  const light = await fill()
+
+  await page.emulateMedia({ colorScheme: 'dark' })
+
+  await expect.poll(fill).not.toBe(light)
 })

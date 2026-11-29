@@ -129,15 +129,11 @@ function placeHtmlLines(fragment: DocumentFragment): void {
   }
 }
 
-// makeInert moves every link target into the title, so nothing can navigate
-// the window; turns every image into its alternative text, which a browser
-// would clip to the image's size; and opens every collapsed section, so no
-// mark is hidden.
+// makeInert removes every link; turns every image into its alternative
+// text, which a browser would clip to the image's size; and opens every
+// collapsed section, so no mark is hidden.
 function makeInert(fragment: DocumentFragment): void {
-  for (const link of fragment.querySelectorAll('[href]')) {
-    link.setAttribute('title', link.getAttribute('href') ?? '')
-    link.removeAttribute('href')
-  }
+  removeLinks(fragment)
   for (const image of fragment.querySelectorAll('img')) {
     const alt = document.createElement('span')
     Object.assign(alt.dataset, image.dataset)
@@ -145,6 +141,17 @@ function makeInert(fragment: DocumentFragment): void {
     image.replaceWith(alt)
   }
   for (const details of fragment.querySelectorAll('details')) details.open = true
+}
+
+// removeLinks moves every link target under root into its element's title,
+// SVG's xlink:href too, so nothing can navigate the window.
+export function removeLinks(root: ParentNode): void {
+  // Not '[*|href]': happy-dom, which the component tests run on, cannot parse it.
+  for (const element of root.querySelectorAll('*'))
+    for (const href of [...element.attributes].filter((a) => a.localName === 'href')) {
+      element.setAttribute('title', href.value)
+      element.removeAttributeNode(href)
+    }
 }
 
 // readBlocks makes each top-level child with lines in its tree a block. A

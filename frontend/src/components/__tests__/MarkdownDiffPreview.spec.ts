@@ -1,8 +1,21 @@
-// Requirements: FR-DIFF-26, FR-DIFF-27, FR-DIFF-28, FR-DIFF-29
-import { mount, type VueWrapper } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest'
+// Requirements: FR-DIFF-26, FR-DIFF-27, FR-DIFF-28, FR-DIFF-29, FR-DIFF-31
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest'
 
 vi.mock('dompurify', () => import('@/testing/unsanitized'))
+
+// mermaid stands in for the library, which happy-dom cannot lay out: render
+// answers with the svg a test sets, or rejects with its error.
+const mermaid = vi.hoisted(() => ({
+  loaded: vi.fn(),
+  initialize: vi.fn(),
+  render: vi.fn(),
+  mermaidAPI: { defaultConfig: { secure: ['secure', 'securityLevel'] } },
+}))
+vi.mock('mermaid', () => {
+  mermaid.loaded()
+  return { default: mermaid }
+})
 
 import MarkdownDiffPreview from '../MarkdownDiffPreview.vue'
 import { diffFileFixture, hunk } from '@/testing/fixtures/diff'
@@ -157,5 +170,121 @@ describe('MarkdownDiffPreview', () => {
 
     expect(wrapper.text()).toContain('TWO!')
     expect(scrolledIn(wrapper)).toEqual([])
+  })
+})
+
+describe('MarkdownDiffPreview diagrams', () => {
+  const diagram = (source: string) => '```mermaid\n' + source + '\n```\n'
+  const changedDiagram = diffFileFixture({
+    path: 'a.md',
+    oldContent: diagram('graph old'),
+    newContent: diagram('graph new'),
+    hunks: [hunk(2, 1, 2, 1)],
+  })
+
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {})
+    mermaid.render.mockImplementation((id: string, source: string) =>
+      Promise.resolve({ svg: `<svg id="${id}"><text>${source}</text></svg>` }),
+    )
+  })
+  afterEach(() => {
+    vi.clearAllMocks()
+    document.documentElement.classList.remove('gaertli-dark')
+  })
+
+  async function mountDrawn(file: DiffFile) {
+    const wrapper = mountPreview(file)
+    await flushPromises()
+    return wrapper
+  }
+
+  it('loads the diagram library only for a file with a diagram', async () => {
+    vi.resetModules()
+    await mountDrawn(twoChanges)
+    expect(mermaid.loaded).not.toHaveBeenCalled()
+
+    await mountDrawn(changedDiagram)
+    expect(mermaid.loaded).toHaveBeenCalled()
+  })
+
+  it("draws a mermaid block as mermaid's svg inside the block's mark, its source hidden", async () => {
+    const wrapper = await mountDrawn(changedDiagram)
+
+    const added = wrapper.element.querySelector(ADDED)
+    expect(added?.tagName).toBe('PRE')
+    expect(added?.querySelector('svg')?.textContent).toBe('graph new\n')
+    expect(added?.querySelector('code')?.hidden).toBe(true)
+    expect(wrapper.element.querySelector(REMOVED)?.querySelector('svg')?.textContent).toBe(
+      'graph old\n',
+    )
+  })
+
+  it('renders mermaid strictly, by hand, with no key a diagram could bring its own css in', async () => {
+    await mountDrawn(changedDiagram)
+
+    expect(mermaid.initialize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        startOnLoad: false,
+        securityLevel: 'strict',
+        secure: ['secure', 'securityLevel', 'themeCSS', 'fontFamily', 'themeVariables'],
+      }),
+    )
+  })
+
+  it('gives every diagram its own id, across both sides', async () => {
+    const same = diagram('graph same')
+    await mountDrawn(diffFileFixture({ path: 'a.md', oldContent: same, newContent: same }))
+
+    const ids = mermaid.render.mock.calls.map(([id]) => id)
+    expect(ids).toHaveLength(2)
+    expect(new Set(ids).size).toBe(2)
+  })
+
+  it('takes the dark theme with the dark app, and redraws only the diagrams on a theme switch', async () => {
+    document.documentElement.classList.add('gaertli-dark')
+    const wrapper = await mountDrawn(changedDiagram)
+    const rows = rowsOf(wrapper)
+    expect(mermaid.initialize).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'dark' }))
+
+    document.documentElement.classList.remove('gaertli-dark')
+    await flushPromises()
+
+    expect(mermaid.initialize).toHaveBeenLastCalledWith(
+      expect.objectContaining({ theme: 'default' }),
+    )
+    expect(mermaid.render).toHaveBeenCalledTimes(4)
+    expect(rowsOf(wrapper)).toEqual(rows)
+    expect(wrapper.element.querySelectorAll('svg')).toHaveLength(2)
+  })
+
+  it('shows an invalid diagram as its source with the error below it, as text', async () => {
+    mermaid.render.mockRejectedValue(new Error('Parse error on line 1: <b>x</b>'))
+    const wrapper = await mountDrawn(changedDiagram)
+
+    const added = wrapper.element.querySelector(ADDED)
+    expect(added?.querySelector('code')?.hidden).toBe(false)
+    expect(added?.querySelector('code')?.textContent).toBe('graph new\n')
+    expect(added?.lastElementChild?.textContent).toBe('Parse error on line 1: <b>x</b>')
+    expect(added?.querySelector('b, svg')).toBeNull()
+  })
+
+  it('leaves no link in a diagram, its target moved to the title', async () => {
+    mermaid.render.mockResolvedValue({
+      svg:
+        '<svg xmlns:xlink="http://www.w3.org/1999/xlink"><a href="https://a.example"><text>a</text></a>' +
+        '<a xlink:href="https://b.example"><text>b</text></a></svg>',
+    })
+    const wrapper = await mountDrawn(changedDiagram)
+
+    const svg = wrapper.element.querySelector(`${ADDED} svg`)
+    expect(svg?.querySelectorAll('a')).toHaveLength(2)
+    expect(
+      [...(svg?.querySelectorAll('a') ?? [])].flatMap((a) => [...a.attributes].map((x) => x.name)),
+    ).toEqual(['title', 'title'])
+    expect([...(svg?.querySelectorAll('a') ?? [])].map((a) => a.getAttribute('title'))).toEqual([
+      'https://a.example',
+      'https://b.example',
+    ])
   })
 })
