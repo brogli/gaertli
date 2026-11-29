@@ -171,6 +171,24 @@ describe('MarkdownDiffPreview', () => {
     expect(wrapper.text()).toContain('TWO!')
     expect(scrolledIn(wrapper)).toEqual([])
   })
+
+  it('a reload keeps the change stepped to', async () => {
+    const wrapper = mountPreview(twoChanges)
+    await nextFrame()
+    const first = wrapper.vm.changeLine()
+    wrapper.vm.stepChange(1)
+    const second = wrapper.vm.changeLine()
+    expect(second).not.toBe(first)
+
+    await wrapper.setProps({
+      file: { ...twoChanges, newContent: 'one\n\nTWO!\n\nthree\n\nFOUR\n\nfive\n' },
+    })
+    scrolled = []
+
+    expect(wrapper.vm.changeLine()).toBe(second)
+    wrapper.vm.stepChange(-1)
+    expect(texts(scrolledIn(wrapper))).toEqual(['two TWO!'])
+  })
 })
 
 describe('MarkdownDiffPreview diagrams', () => {
