@@ -123,7 +123,7 @@ func options(assets fs.FS, reg *Registry, onSecondInstance func(path string), lo
 		Logger:      logger,
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(assets),
-			Middleware: pageMiddleware,
+			Middleware: assetMiddleware,
 		},
 		Linux: application.LinuxOptions{ApplicationID: linuxAppID},
 		Mac: application.MacOptions{
