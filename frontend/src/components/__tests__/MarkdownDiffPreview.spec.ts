@@ -280,6 +280,33 @@ describe('MarkdownDiffPreview diagrams', () => {
     expect(wrapper.element.querySelectorAll('svg')).toHaveLength(2)
   })
 
+  it('a theme switch while diagrams draw leaves one diagram per block, all in the new theme', async () => {
+    // Each render draws in the theme mermaid holds as it starts, and answers
+    // when the test lets it.
+    const pending: (() => void)[] = []
+    mermaid.render.mockImplementation(() => {
+      const { theme } = mermaid.initialize.mock.lastCall?.[0] ?? {}
+      return new Promise((resolve) =>
+        pending.push(() => resolve({ svg: `<svg><text>${theme}</text></svg>` })),
+      )
+    })
+    document.documentElement.classList.add('gaertli-dark')
+    const wrapper = await mountDrawn(changedDiagram)
+
+    document.documentElement.classList.remove('gaertli-dark')
+    await flushPromises()
+    while (pending.length) {
+      pending.shift()?.()
+      await flushPromises()
+    }
+
+    const blocks = [...wrapper.element.querySelectorAll('pre')]
+    expect(blocks.map((pre) => texts(pre.querySelectorAll('svg')))).toEqual([
+      ['default'],
+      ['default'],
+    ])
+  })
+
   it('shows an invalid diagram as its source with the error below it, as text', async () => {
     mermaid.render.mockRejectedValue(new Error('Parse error on line 1: <b>x</b>'))
     const wrapper = await mountDrawn(changedDiagram)
