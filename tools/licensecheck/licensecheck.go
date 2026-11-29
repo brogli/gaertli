@@ -12,13 +12,29 @@ import (
 
 // AllowedLicences are the SPDX IDs of the permissive licences a shipped
 // dependency may carry.
-var AllowedLicences = []string{"MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "Apache-2.0", "PSF-2.0"}
+var AllowedLicences = []string{"MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "Apache-2.0", "PSF-2.0", "Unlicense"}
+
+// WeakCopyleft maps a package shipped unmodified to the one weak-copyleft
+// licence expression it may carry.
+var WeakCopyleft = map[string]string{"elkjs": "EPL-2.0 OR GPL-3.0-or-later"}
 
 // FontLicence is the licence a bundled font may carry besides the
 // AllowedLicences; FontPackages are the packages that ship one.
 const FontLicence = "OFL-1.1"
 
 var FontPackages = []string{"@fontsource-variable/inter", "@fontsource-variable/jetbrains-mono"}
+
+// noticeHeaders replace a package's "name version / licence" header in the
+// notices; %[1]s is the version.
+var noticeHeaders = map[string]string{
+	"elkjs": `elkjs %[1]s
+EPL-2.0 (offered as "EPL-2.0 OR GPL-3.0-or-later"; Gärtli uses EPL-2.0)
+
+Gärtli includes elkjs unmodified, in minified form. Its source code is
+available under the Eclipse Public License 2.0 at
+https://github.com/kieler/elkjs (tag %[1]s). Its layout code is generated
+from the Eclipse Layout Kernel, source at https://github.com/eclipse-elk/elk.`,
+}
 
 // Dependency is one Go package or JS package with its licence. File is the
 // licence file, or the package directory to search for one; Text is its
@@ -40,6 +56,9 @@ func Check(deps []Dependency) (violations []Dependency) {
 func allowed(d Dependency) bool {
 	if d.Licence == FontLicence {
 		return slices.Contains(FontPackages, d.Name)
+	}
+	if WeakCopyleft[d.Name] == d.Licence {
+		return true
 	}
 	return slices.ContainsFunc(alternatives(d.Licence), func(l string) bool { return slices.Contains(AllowedLicences, l) })
 }
@@ -71,7 +90,11 @@ func Notices(deps []Dependency) string {
 
 	paragraphs := make([]string, len(sorted))
 	for i, d := range sorted {
-		paragraphs[i] = fmt.Sprintf("%s %s\n%s\n\n%s", d.Name, d.Version, d.Licence, strings.TrimSpace(d.Text))
+		header := fmt.Sprintf("%s %s\n%s", d.Name, d.Version, d.Licence)
+		if note, ok := noticeHeaders[d.Name]; ok {
+			header = fmt.Sprintf(note, d.Version)
+		}
+		paragraphs[i] = fmt.Sprintf("%s\n\n%s", header, strings.TrimSpace(d.Text))
 	}
 	return strings.Join(paragraphs, noticeSeparator) + "\n"
 }

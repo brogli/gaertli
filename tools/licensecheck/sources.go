@@ -31,6 +31,10 @@ func parseGoLicenses(report []byte, ownModule string) ([]Dependency, error) {
 	return deps, nil
 }
 
+// licenceOverrides replaces the licence pnpm reports for a package.
+// khroma: package.json has no licence field, its LICENSE file says MIT.
+var licenceOverrides = map[string]string{"khroma": "MIT"}
+
 // parsePnpmLicenses reads `pnpm licenses list --json`: licence → packages,
 // each with its installed versions and their directories. Sorted by name,
 // then version.
@@ -50,8 +54,9 @@ func parsePnpmLicenses(report []byte) ([]Dependency, error) {
 			if len(p.Paths) != len(p.Versions) {
 				return nil, fmt.Errorf("pnpm licenses list: %s has %d versions but %d paths", p.Name, len(p.Versions), len(p.Paths))
 			}
+			licence := cmp.Or(licenceOverrides[p.Name], p.License)
 			for i, v := range p.Versions {
-				deps = append(deps, Dependency{Name: p.Name, Version: v, Licence: p.License, File: p.Paths[i]})
+				deps = append(deps, Dependency{Name: p.Name, Version: v, Licence: licence, File: p.Paths[i]})
 			}
 		}
 	}

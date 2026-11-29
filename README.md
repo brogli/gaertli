@@ -130,4 +130,5 @@ command. Each WSL distro has its own editor setting, since the command runs wher
 - **Windows SmartScreen**: Gärtli isn't code-signed, so SmartScreen warns on first run. Choose "More
   info", then "Run anyway".
 
-Licence: BSD-3-Clause.
+Licence: BSD-3-Clause for Gärtli's own code. Downloads include third-party components under their
+own licences (THIRD-PARTY-NOTICES.txt); elkjs is under EPL-2.0.
