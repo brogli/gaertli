@@ -47,6 +47,7 @@ import { DiffMode } from '../../bindings/github.com/brogli/gaertli/internal/sett
 import ErrorBanner from './ErrorBanner.vue'
 import CopyPathLineMenu from './CopyPathLineMenu.vue'
 import FileStepButtons from './FileStepButtons.vue'
+import MarkdownDiffPreview from './MarkdownDiffPreview.vue'
 import {
   ChangeScope,
   type DiffHunk,
@@ -98,6 +99,7 @@ const staged = computed(() => !!props.target.staged)
 
 const mode = computed(() => settings.settings?.diffMode ?? DiffMode.UnifiedDiff)
 const ignoreWhitespace = computed(() => settings.settings?.ignoreWhitespace ?? false)
+const isMarkdown = computed(() => /\.(md|markdown)$/i.test(props.target.path))
 
 function load(force = false): void {
   refetchCall.error.value = null
@@ -116,20 +118,45 @@ useRepoChanged([ChangeScope.IndexChanged], () => {
   void refetchCall.run(() => diff.refetch())
 })
 
-// openEditor opens the file shown at the cursor's line on the new side;
-// line 0 when no editor is mounted (a binary or too-large file).
+// openEditor opens the file shown at the cursor's line on the new side, or
+// at the preview's current change; line 0 when neither shows (a binary or
+// too-large file).
 function openEditor(): void {
   const cm = newSide()?.cm
-  const line = cm ? cm.state.doc.lineAt(cm.state.selection.main.head).number : 0
+  const line = cm
+    ? cm.state.doc.lineAt(cm.state.selection.main.head).number
+    : (previewView.value?.changeLine() ?? 0)
   openInEditor({ path: props.target.path }, line)
 }
 
 // A binary or too-large file shows only its placeholder.
 const showsContent = computed(() => !!diff.file && !diff.file.binary && !diff.file.tooLarge)
+const preview = computed(
+  () => isMarkdown.value && showsContent.value && !!settings.settings?.markdownPreview,
+)
+const previewView = ref<InstanceType<typeof MarkdownDiffPreview>>()
+const targetKey = computed(() => JSON.stringify(props.target))
+
+// About one second of rendering for a 1 MB file in Chromium.
+const PREVIEW_MAX_CHARS = 1_000_000
+// Keyed by target: a reload of the same file keeps the choice, another file is judged again.
+const previewAnywayFor = ref<string>()
+const previewTooLarge = computed(
+  () =>
+    preview.value &&
+    previewAnywayFor.value !== targetKey.value &&
+    Math.max(diff.file?.oldContent?.length ?? 0, diff.file?.newContent?.length ?? 0) >
+      PREVIEW_MAX_CHARS,
+)
 
 function toggleMode(): void {
   const next = mode.value === DiffMode.UnifiedDiff ? DiffMode.SideBySideDiff : DiffMode.UnifiedDiff
   if (settings.settings) void settings.save({ ...settings.settings, diffMode: next })
+}
+
+function togglePreview(): void {
+  if (settings.settings)
+    void settings.save({ ...settings.settings, markdownPreview: !preview.value })
 }
 
 // toggleIgnoreWhitespace saves the setting; the load watch refetches with it.
@@ -250,6 +277,7 @@ function revealFirstChunk(): void {
 // stepChange goes to the chunk beside the selected one, or beside the
 // cursor of the side last clicked when none is.
 function stepChange(dir: 1 | -1): void {
+  if (preview.value) return previewView.value?.stepChange(dir)
   const n = chunks.value.length
   if (n === 0) return
   cursorPlaced = true
@@ -383,7 +411,7 @@ async function mountView(): Promise<void> {
   }
   keptSearches = {}
   chunks.value = view instanceof MergeView ? view.chunks : (getChunks(view.state)?.chunks ?? [])
-  mountedTarget = JSON.stringify(props.target)
+  mountedTarget = targetKey.value
   selectOnMount()
   updateSelectedLinesEnabled()
 }
@@ -550,6 +578,17 @@ const toolbar = computed<ToolbarButton[]>(() => {
         pressed: mode.value === DiffMode.SideBySideDiff,
         action: toggleMode,
       },
+      ...(isMarkdown.value
+        ? [
+            {
+              test: 'preview-toggle',
+              label: preview.value ? t('diffWindow.showSource') : t('diffWindow.showPreview'),
+              icon: 'markdownPreview' as const,
+              pressed: preview.value,
+              action: togglePreview,
+            },
+          ]
+        : []),
       {
         test: 'prev-change',
         label: t('diffWindow.previousChange'),
@@ -562,7 +601,7 @@ const toolbar = computed<ToolbarButton[]>(() => {
         icon: 'nextChange',
         action: () => stepChange(1),
       },
-      ...searchButtons(),
+      ...(preview.value ? [] : searchButtons()),
     )
   }
   return buttons
@@ -620,7 +659,12 @@ const toolbar = computed<ToolbarButton[]>(() => {
         <Button :label="t('diffWindow.loadAnyway')" size="small" @click="load(true)" />
       </template>
       <template v-if="offersLineActions">
-        <p v-if="ignoreWhitespace" data-test="whitespace-hint">
+        <p v-if="preview" data-test="preview-hint">
+          {{
+            staged ? t('diffWindow.showSourceToUnstageHint') : t('diffWindow.showSourceToStageHint')
+          }}
+        </p>
+        <p v-else-if="ignoreWhitespace" data-test="whitespace-hint">
           {{
             staged
               ? t('diffWindow.showWhitespaceToUnstageHint')
@@ -667,8 +711,23 @@ const toolbar = computed<ToolbarButton[]>(() => {
       <template v-if="showsContent">
         <!-- min-h-64: the splitter takes the height the buttons above leave, down
              to a readable one; below that the diff view scrolls as a whole. -->
+        <div v-if="previewTooLarge" data-test="preview-too-large">
+          <p>{{ t('diffWindow.previewTooLarge') }}</p>
+          <Button
+            :label="t('diffWindow.previewAnyway')"
+            size="small"
+            @click="previewAnywayFor = targetKey"
+          />
+        </div>
+        <MarkdownDiffPreview
+          v-else-if="preview"
+          :key="targetKey"
+          ref="previewView"
+          :file="diff.file"
+          :side-by-side="mode === DiffMode.SideBySideDiff"
+        />
         <Splitter
-          v-if="mode === DiffMode.SideBySideDiff"
+          v-else-if="mode === DiffMode.SideBySideDiff"
           class="min-h-64"
           layout="horizontal"
           state-key="gaertli.layout.diffSides"

@@ -57,6 +57,7 @@ func TestSaveThenLoadRoundTripsEveryField(t *testing.T) {
 		AutoFetchIntervalMinutes: 5,
 		Theme:                    settings.DarkTheme,
 		IgnoreWhitespace:         true,
+		MarkdownPreview:          true,
 		DebugMode:                true,
 		WorktreeFolders:          map[string]string{"": "/wt", "Ubuntu": "/home/u/wt"},
 	}

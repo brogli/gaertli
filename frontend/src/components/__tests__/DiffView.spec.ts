@@ -1,4 +1,4 @@
-// Requirements: FR-CHG-03, FR-CHG-04, FR-CHG-10, FR-CHG-14, FR-CMP-02, FR-CMP-04, FR-DIFF-01, FR-DIFF-02, FR-DIFF-03, FR-DIFF-04, FR-DIFF-06, FR-DIFF-08, FR-DIFF-09, FR-DIFF-14, FR-DIFF-15, FR-DIFF-16, FR-DIFF-17, FR-DIFF-18, FR-DIFF-19, FR-DIFF-20, FR-DIFF-21, FR-DIFF-22, FR-DIFF-23, FR-DIFF-24, FR-ED-06, FR-ED-09, FR-REPO-04, FR-UX-09, FR-UX-16, QA-COMP-01
+// Requirements: FR-CHG-03, FR-CHG-04, FR-CHG-10, FR-CHG-14, FR-CMP-02, FR-CMP-04, FR-DIFF-01, FR-DIFF-02, FR-DIFF-03, FR-DIFF-04, FR-DIFF-06, FR-DIFF-08, FR-DIFF-09, FR-DIFF-14, FR-DIFF-15, FR-DIFF-16, FR-DIFF-17, FR-DIFF-18, FR-DIFF-19, FR-DIFF-20, FR-DIFF-21, FR-DIFF-22, FR-DIFF-23, FR-DIFF-24, FR-DIFF-25, FR-DIFF-29, FR-DIFF-30, FR-ED-06, FR-ED-09, FR-REPO-04, FR-UX-09, FR-UX-16, QA-COMP-01
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -25,6 +25,7 @@ vi.mock('../../../bindings/github.com/brogli/gaertli/internal/app', () => ({
   SettingsService,
 }))
 
+vi.mock('dompurify', () => import('@/testing/unsanitized'))
 vi.mock('openvue/useconfirm', () => import('@/testing/confirm'))
 import { mountNotices } from '@/testing/mountNotices'
 import { editorNotFound, wailsError } from '@/testing/errors'
@@ -111,7 +112,7 @@ async function mountCommit(path = 'a.txt', oldPath = ''): Promise<VueWrapper> {
 // and modified unless working says otherwise.
 async function mountWorking(
   file: Partial<DiffFile>,
-  working: Partial<{ oldPath: string; staged: boolean; status: string }> = {},
+  working: Partial<{ path: string; oldPath: string; staged: boolean; status: string }> = {},
 ) {
   Facade.DiffWorking.mockResolvedValue(diffFileFixture({ fingerprint: 'fp', ...file }))
   const wrapper = mount(DiffView, {
@@ -129,7 +130,7 @@ async function mountWorking(
 function workingProps({
   status = 'M',
   ...target
-}: Partial<{ oldPath: string; staged: boolean; status: string }> = {}) {
+}: Partial<{ path: string; oldPath: string; staged: boolean; status: string }> = {}) {
   return {
     target: { kind: DiffKind.WorkingDiff, path: 'a.txt', oldPath: '', staged: false, ...target },
     status,
@@ -1346,6 +1347,192 @@ describe('DiffView', () => {
       await flushPromises()
 
       expect(selectedLinesOf(editorOf(wrapper))).toEqual([2])
+    })
+  })
+
+  describe('markdown preview', () => {
+    // markdown changes the second of three paragraphs.
+    const markdown = {
+      oldContent: 'one\n\ntwo\n\nthree\n',
+      newContent: 'one\n\nTWO\n\nthree\n',
+      hunks: [hunk(3, 1, 3, 1)],
+    }
+    const preview = (wrapper: VueWrapper) => wrapper.find('[data-test="markdown-preview"]')
+
+    async function previewOn(): Promise<void> {
+      SettingsService.Get.mockResolvedValue(defaultSettingsFixture({ markdownPreview: true }))
+      await useSettingsStore().load()
+    }
+
+    it.each(['README.md', 'notes.MARKDOWN'])(
+      'the preview toggle of %s saves the setting and switches between preview and source',
+      async (path) => {
+        Facade.DiffFile.mockResolvedValue(diffFileFixture({ path, ...markdown }))
+        const wrapper = await mountCommit(path)
+        const toggle = () => wrapper.get('[data-test="preview-toggle"]')
+        expect(toggle().attributes('aria-pressed')).toBe('false')
+        expect(toggle().attributes('title')).toBe('Show preview')
+
+        await toggle().trigger('click')
+        await flushPromises()
+
+        expect(SettingsService.Set).toHaveBeenLastCalledWith(
+          expect.objectContaining({ markdownPreview: true }),
+        )
+        expect(toggle().attributes('aria-pressed')).toBe('true')
+        expect(toggle().attributes('title')).toBe('Show source')
+        expect(preview(wrapper).text()).toContain('TWO')
+        expect(wrapper.find('.cm-editor').exists()).toBe(false)
+
+        await toggle().trigger('click')
+        await flushPromises()
+
+        expect(preview(wrapper).exists()).toBe(false)
+        expect(editorOf(wrapper).state.doc.toString()).toBe(markdown.newContent)
+      },
+    )
+
+    it('a file that is not markdown offers no preview and shows its source with the setting on', async () => {
+      await previewOn()
+      Facade.DiffFile.mockResolvedValue(diffFileFixture({ path: 'main.go', ...markdown }))
+
+      const wrapper = await mountCommit('main.go')
+
+      expect(wrapper.find('[data-test="preview-toggle"]').exists()).toBe(false)
+      expect(preview(wrapper).exists()).toBe(false)
+      expect(wrapper.find('.cm-editor').exists()).toBe(true)
+    })
+
+    it.each([
+      [false, 'Show the source to stage or discard parts of this file.'],
+      [true, 'Show the source to unstage parts of this file.'],
+    ])(
+      'previewing (staged: %s) offers no search or hunk and line actions and says the source does',
+      async (staged, hint) => {
+        await previewOn()
+        const wrapper = await mountWorking(markdown, { path: 'a.md', staged })
+
+        expect(preview(wrapper).exists()).toBe(true)
+        for (const control of [
+          'search',
+          'stage-hunk',
+          'stage-selected-lines',
+          'discard-hunk',
+          'discard-selected-lines',
+        ])
+          expect(wrapper.find(`[data-test="${control}"]`).exists()).toBe(false)
+        expect(wrapper.get('[data-test="preview-hint"]').text()).toBe(hint)
+      },
+    )
+
+    it("next change steps through the preview's changes", async () => {
+      await previewOn()
+      Facade.DiffFile.mockResolvedValue(diffFileFixture({ path: 'a.md', ...markdown }))
+      const scrolled: string[] = []
+      vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+        scrolled.push(this.textContent?.replace(/\s+/g, ' ').trim() ?? '')
+      })
+      const wrapper = await mountCommit('a.md')
+
+      await wrapper.get('[data-test="next-change"]').trigger('click')
+
+      expect(scrolled).toEqual(['two TWO', 'two TWO'])
+    })
+
+    it('"Open in editor" opens at the first line of the change the preview shows', async () => {
+      await previewOn()
+      Facade.DiffFile.mockResolvedValue(
+        diffFileFixture({
+          path: 'a.md',
+          oldContent: 'one\n\ntwo\n\nthree\n\nfour\n',
+          newContent: 'one\n\nTWO\n\nthree\n\nFOUR\n',
+          hunks: [hunk(3, 1, 3, 1), hunk(7, 1, 7, 1)],
+        }),
+      )
+      vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {})
+      const wrapper = await mountCommit('a.md')
+      await new Promise(requestAnimationFrame)
+
+      await wrapper.get('[data-test="open-editor"]').trigger('click')
+      await wrapper.get('[data-test="next-change"]').trigger('click')
+      await wrapper.get('[data-test="open-editor"]').trigger('click')
+
+      expect(Facade.OpenFile.mock.calls.map((c) => c[2])).toEqual([3, 7])
+    })
+
+    describe('a file above the size limit', () => {
+      const big = {
+        oldContent: 'a'.repeat(1_000_001),
+        newContent: 'a'.repeat(1_000_000) + '\n',
+        hunks: [hunk(1, 1, 1, 1)],
+      }
+      const tooLarge = (wrapper: VueWrapper) => wrapper.find('[data-test="preview-too-large"]')
+      const previewAnyway = (wrapper: VueWrapper) => findButton(wrapper, 'Preview anyway')
+
+      it('shows a message instead of the preview, and next change does nothing', async () => {
+        await previewOn()
+        Facade.DiffFile.mockResolvedValue(diffFileFixture({ path: 'a.md', ...big }))
+
+        const wrapper = await mountCommit('a.md')
+        await wrapper.get('[data-test="next-change"]').trigger('click')
+
+        expect(tooLarge(wrapper).text()).toBe('Too large to previewPreview anyway')
+        expect(preview(wrapper).exists()).toBe(false)
+        expect(previewAnyway(wrapper)).toBeDefined()
+        expect(wrapper.get('[data-test="preview-toggle"]').attributes('title')).toBe('Show source')
+      })
+
+      it('judges the larger side', async () => {
+        await previewOn()
+        Facade.DiffFile.mockResolvedValue(
+          diffFileFixture({ path: 'a.md', ...big, oldContent: 'a\n' }),
+        )
+
+        const wrapper = await mountCommit('a.md')
+
+        expect(tooLarge(wrapper).text()).toBe('Too large to previewPreview anyway')
+      })
+
+      it('"Preview anyway" renders the preview', async () => {
+        await previewOn()
+        Facade.DiffFile.mockResolvedValue(diffFileFixture({ path: 'a.md', ...big }))
+        const wrapper = await mountCommit('a.md')
+
+        await previewAnyway(wrapper)?.trigger('click')
+
+        expect(preview(wrapper).exists()).toBe(true)
+        expect(tooLarge(wrapper).exists()).toBe(false)
+      })
+
+      it('a file at the limit previews directly', async () => {
+        await previewOn()
+        Facade.DiffFile.mockResolvedValue(
+          diffFileFixture({ path: 'a.md', ...markdown, oldContent: 'a'.repeat(1_000_000) }),
+        )
+
+        const wrapper = await mountCommit('a.md')
+
+        expect(preview(wrapper).exists()).toBe(true)
+        expect(previewAnyway(wrapper)).toBeUndefined()
+      })
+
+      it('a reload of the same file keeps "anyway", a new file is judged again', async () => {
+        await previewOn()
+        Facade.DiffWorking.mockResolvedValue(diffFileFixture({ path: 'a.md', ...big }))
+        const wrapper = mount(DiffView, {
+          props: { ...base, ...workingProps({ path: 'a.md' }) },
+        })
+        await flushPromises()
+        await previewAnyway(wrapper)?.trigger('click')
+
+        emit('repo:changed', { data: { scope: ChangeScope.IndexChanged } })
+        await flushPromises()
+        expect(preview(wrapper).exists()).toBe(true)
+
+        await wrapper.setProps(workingProps({ path: 'b.md' }))
+        await flushPromises()
+        expect(tooLarge(wrapper).text()).toBe('Too large to previewPreview anyway')
+      })
     })
   })
 })
