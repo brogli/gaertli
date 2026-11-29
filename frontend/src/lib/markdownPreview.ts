@@ -2,9 +2,13 @@ import DOMPurify from 'dompurify'
 import MarkdownIt, { type StateCore, type Token } from 'markdown-it'
 import type { PreviewBlock, PreviewSide } from './previewRows'
 
+const PRESENTATIONAL_TAGS = ['font', 'marquee', 'center']
+
 const markdown = new MarkdownIt({ html: true }).use((md) =>
   md.core.ruler.push('source_lines', sourceLines),
 )
+
+DOMPurify.addHook('uponSanitizeElement', keepLinesOfDroppedElement)
 
 // previewSide renders text, one version of a markdown file, into sanitized
 // blocks that know their source lines. The sanitizer's fragment belongs to a
@@ -77,9 +81,7 @@ function sanitize(html: string): DocumentFragment {
     USE_PROFILES: { html: true },
     FORBID_TAGS: [
       'style',
-      'font',
-      'marquee',
-      'center',
+      ...PRESENTATIONAL_TAGS,
       'form',
       'input',
       'dialog',
@@ -115,6 +117,18 @@ function sanitize(html: string): DocumentFragment {
     ],
     RETURN_DOM_FRAGMENT: true,
   })
+}
+
+// keepLinesOfDroppedElement moves the lines of a dropped presentational
+// element onto a span around its content, which sanitizing keeps.
+function keepLinesOfDroppedElement(node: Node, data: { tagName: string }): void {
+  if (!PRESENTATIONAL_TAGS.includes(data.tagName) || !(node instanceof Element)) return
+  const lines = node.getAttribute('data-html-lines')
+  if (!lines) return
+  const span = document.createElement('span')
+  span.setAttribute('data-html-lines', lines)
+  span.append(...node.childNodes)
+  node.append(span)
 }
 
 // placeHtmlLines gives each HTML block's lines to its first element that
