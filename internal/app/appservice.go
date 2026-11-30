@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"net/url"
 
 	"github.com/brogli/gaertli/internal/core"
 	"github.com/brogli/gaertli/internal/remote"
@@ -53,7 +54,8 @@ func consentMessage(distro string) string {
 // core.API method covers.
 type AppService struct {
 	shell
-	picker folderPicker
+	picker  folderPicker
+	openURL func(url string) error
 }
 
 // PickFolder shows the native folder picker seeded at dir, with no "open it
@@ -216,4 +218,30 @@ type LogPathInfo struct {
 // LogPath is Settings' read-only "App log: <path>" line.
 func (s *AppService) LogPath() LogPathInfo {
 	return LogPathInfo{Path: s.logPath, Error: s.logErr}
+}
+
+// OpenURL opens target in the default browser if it is an http or https URL
+// with a host or a mailto URL; any other target opens nothing.
+func (s *AppService) OpenURL(target string) error {
+	u, err := url.Parse(target)
+	if err != nil || !webOrMail(u) {
+		return core.Errorf(core.Internal, "not a web or mail link: %q", target)
+	}
+	// The parsed form, so the browser gets what was checked.
+	if err := s.openURL(u.String()); err != nil {
+		return core.Errorf(core.Internal, "open %s in the browser: %v", u, err)
+	}
+	return nil
+}
+
+// webOrMail tells whether u is an http or https URL with a host or a mailto
+// URL with an address. url.Parse lowercases the scheme.
+func webOrMail(u *url.URL) bool {
+	switch u.Scheme {
+	case "http", "https":
+		return u.Host != ""
+	case "mailto":
+		return u.Opaque != ""
+	}
+	return false
 }

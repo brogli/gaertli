@@ -1,8 +1,11 @@
-// Requirements: FR-DIFF-26, FR-DIFF-27, FR-DIFF-28, FR-DIFF-29, FR-DIFF-31, FR-DIFF-32
+// Requirements: FR-DIFF-26, FR-DIFF-27, FR-DIFF-28, FR-DIFF-29, FR-DIFF-31, FR-DIFF-32, FR-DIFF-34
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest'
 
 vi.mock('dompurify', () => import('@/testing/unsanitized'))
+
+const AppService = vi.hoisted(() => ({ OpenURL: vi.fn(() => Promise.resolve()) }))
+vi.mock('../../../bindings/github.com/brogli/gaertli/internal/app', () => ({ AppService }))
 
 // mermaid stands in for the library, which happy-dom cannot lay out: render
 // answers with the svg a test sets, or rejects with its error.
@@ -19,7 +22,11 @@ vi.mock('mermaid', () => {
 
 import MarkdownDiffPreview from '../MarkdownDiffPreview.vue'
 import { diffFileFixture, hunk } from '@/testing/fixtures/diff'
-import type { DiffFile } from '../../../bindings/github.com/brogli/gaertli/internal/core'
+import { clickMenuItem, menuLabels } from '@/testing/contextMenu'
+import { mountInBody } from '@/testing/mountInBody'
+import { mountNotices } from '@/testing/mountNotices'
+import { wailsError } from '@/testing/errors'
+import { Code, type DiffFile } from '../../../bindings/github.com/brogli/gaertli/internal/core'
 
 const REMOVED = '[class~="bg-(--nb-diff-removed)"]'
 const ADDED = '[class~="bg-(--nb-diff-added)"]'
@@ -38,8 +45,10 @@ const mountPreview = (file: DiffFile, sideBySide = false) =>
 
 const nextFrame = () => new Promise(requestAnimationFrame)
 
+const previewOf = (wrapper: VueWrapper) => wrapper.get('[data-test="markdown-preview"]')
+
 function rowsOf(wrapper: VueWrapper): Element[] {
-  return [...wrapper.element.children]
+  return [...previewOf(wrapper).element.children]
 }
 
 // textOf is element's text, whitespace runs as one space.
@@ -76,7 +85,7 @@ describe('MarkdownDiffPreview', () => {
     const wrapper = mountPreview(twoChanges)
     const rows = rowsOf(wrapper)
 
-    expect(wrapper.classes()).toContain('unified')
+    expect(previewOf(wrapper).classes()).toContain('unified')
     expect(rows.map((r) => r.firstElementChild?.classList.contains(HIDDEN_UNIFIED))).toEqual([
       true,
       false,
@@ -88,7 +97,7 @@ describe('MarkdownDiffPreview', () => {
 
     await wrapper.setProps({ sideBySide: true })
 
-    expect(wrapper.classes()).toContain('side-by-side')
+    expect(previewOf(wrapper).classes()).toContain('side-by-side')
     expect(rowsOf(wrapper)).toEqual(rows)
   })
 
@@ -367,5 +376,83 @@ describe('MarkdownDiffPreview diagrams', () => {
       'https://a.example',
       'https://b.example',
     ])
+  })
+
+  it('a click on a link in a diagram opens its target', async () => {
+    mermaid.render.mockResolvedValue({
+      svg: '<svg><a href="https://a.example"><text>a</text></a></svg>',
+    })
+    const wrapper = await mountDrawn(changedDiagram)
+
+    await wrapper.get(`${ADDED} svg text`).trigger('click')
+
+    expect(AppService.OpenURL).toHaveBeenCalledWith('https://a.example')
+  })
+})
+
+describe('MarkdownDiffPreview links', () => {
+  const links = diffFileFixture({
+    path: 'a.md',
+    oldContent: '',
+    newContent:
+      '[web](https://example.com/a) [mail](mailto:a@example.com) [heading](#heading) [relative](docs/b.md)\n',
+    hunks: [hunk(0, 0, 1, 1)],
+  })
+
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {})
+    AppService.OpenURL.mockReset().mockResolvedValue(undefined)
+  })
+
+  const linkIn = (wrapper: VueWrapper, text: string) =>
+    wrapper.findAll(`${ADDED} a`).find((a) => a.text() === text)!
+
+  it('a click or a Ctrl+click on a web or mail link opens its target, and the window never navigates', async () => {
+    const wrapper = mountPreview(links)
+
+    await linkIn(wrapper, 'web').trigger('click')
+    await linkIn(wrapper, 'web').trigger('click', { ctrlKey: true })
+    await linkIn(wrapper, 'mail').trigger('click')
+
+    expect(AppService.OpenURL.mock.calls).toEqual([
+      ['https://example.com/a'],
+      ['https://example.com/a'],
+      ['mailto:a@example.com'],
+    ])
+    expect(wrapper.find('[href]').exists()).toBe(false)
+  })
+
+  it('a click on a heading or relative link opens nothing', async () => {
+    const wrapper = mountPreview(links)
+
+    await linkIn(wrapper, 'heading').trigger('click')
+    await linkIn(wrapper, 'relative').trigger('click')
+
+    expect(AppService.OpenURL).not.toHaveBeenCalled()
+  })
+
+  it('a link that fails to open shows an error notice', async () => {
+    const body = await mountNotices()
+    AppService.OpenURL.mockRejectedValue(wailsError('open the browser: no xdg-open', Code.Internal))
+    const wrapper = mountPreview(links)
+
+    await linkIn(wrapper, 'web').trigger('click')
+    await flushPromises()
+
+    expect(body.text()).toContain('Something went wrong.')
+  })
+
+  it('a right click on a link offers to copy its target', async () => {
+    const writeText = vi.fn()
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const { wrapper, body } = await mountInBody(MarkdownDiffPreview, {
+      props: { file: links, sideBySide: false },
+    })
+
+    await linkIn(wrapper, 'relative').trigger('contextmenu')
+    expect(menuLabels(body)).toEqual(['Copy link address'])
+    await clickMenuItem(body, 'Copy link address')
+
+    expect(writeText).toHaveBeenCalledWith('docs/b.md')
   })
 })

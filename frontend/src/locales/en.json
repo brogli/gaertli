@@ -181,6 +181,7 @@
   "diffWindow": {
     "noConflictsLeft": "No conflicts left.",
     "loading": "Loading…",
+    "copyLinkAddress": "Copy link address",
     "switchToSideBySide": "Switch to side-by-side",
     "switchToUnified": "Switch to unified",
     "showPreview": "Show preview",
