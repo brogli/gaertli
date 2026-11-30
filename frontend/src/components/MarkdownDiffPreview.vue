@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
+import ContextMenu from 'openvue/contextmenu'
 import { useI18n } from '@/i18n'
+import { toCoreError } from '@/composables/useCoreCall'
+import { errorNotice, useNotices } from '@/lib/notice'
 import { previewSide } from '@/lib/markdownPreview'
 import { drawDiagrams } from '@/lib/mermaidDiagrams'
 import { isDark } from '@/theme/themes'
 import { previewRows, type Row, type RowSide } from '@/lib/previewRows'
+import { AppService } from '../../bindings/github.com/brogli/gaertli/internal/app'
 import type { DiffFile } from '../../bindings/github.com/brogli/gaertli/internal/core'
 
 // MarkdownDiffPreview shows file's markdown rendered, one row per stretch
@@ -120,6 +124,33 @@ onMounted(() => {
 onBeforeUnmount(() => themeObserver?.disconnect())
 watch(() => props.file, build)
 
+// A link's target sits in its title, the preview holding no href.
+const linkTargetOf = ({ target }: MouseEvent) =>
+  (target instanceof Element && target.closest('a')?.getAttribute('title')) || ''
+
+// openLink opens a clicked web or mail link in the browser; the Go side
+// refuses any other target too.
+const notices = useNotices()
+function openLink(event: MouseEvent): void {
+  const target = linkTargetOf(event)
+  if (/^(https?|mailto):/i.test(target))
+    AppService.OpenURL(target).catch((e) => notices.show('openLink', errorNotice(toCoreError(e))))
+}
+
+const linkMenu = ref<InstanceType<typeof ContextMenu>>()
+const menuTarget = ref('')
+const linkMenuItems = [
+  {
+    label: t('diffWindow.copyLinkAddress'),
+    command: () => void navigator.clipboard.writeText(menuTarget.value),
+  },
+]
+
+function showLinkMenu(event: MouseEvent): void {
+  menuTarget.value = linkTargetOf(event)
+  if (menuTarget.value) linkMenu.value?.show(event)
+}
+
 defineExpose({ stepChange, changeLine })
 </script>
 
@@ -128,6 +159,9 @@ defineExpose({ stepChange, changeLine })
     ref="root"
     data-test="markdown-preview"
     :class="sideBySide ? 'side-by-side' : 'unified'"
-    class="flex flex-col gap-2 px-3"
+    class="flex flex-col gap-2 px-3 [&_a[title]]:cursor-pointer"
+    @click="openLink"
+    @contextmenu="showLinkMenu"
   ></div>
+  <ContextMenu ref="linkMenu" :model="linkMenuItems" />
 </template>

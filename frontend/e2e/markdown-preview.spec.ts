@@ -177,7 +177,8 @@ for (const [mode, query] of [
   })
 }
 
-test('clicking a link or an area leaves the page where it is, and a link shows its target', async ({
+// happy-dom applies no stylesheet, so the pointer cursor shows here only.
+test('clicking a link or an area leaves the page where it is, and a link shows its target and a pointer', async ({
   page,
 }) => {
   await openPreview(page)
@@ -185,6 +186,7 @@ test('clicking a link or an area leaves the page where it is, and a link shows i
   const area = preview(page).locator('area').last()
 
   await expect(link).toHaveAttribute('title', 'https://example.com/target')
+  await expect(link).toHaveCSS('cursor', 'pointer')
   await link.click()
   await area.evaluate((el: HTMLElement) => el.click())
 

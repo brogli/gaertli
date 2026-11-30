@@ -451,6 +451,9 @@ export const AppService = {
   RemoveRecentRepo(): Promise<void> {
     return Promise.resolve(undefined)
   },
+  OpenURL(): Promise<void> {
+    return Promise.resolve(undefined)
+  },
 }
 // themeParam/diffModeParam: ?theme= and ?diffMode=, matched against the
 // enums' own values, so a test reaches a theme or diff mode the app would
