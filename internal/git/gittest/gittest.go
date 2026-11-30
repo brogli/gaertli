@@ -28,13 +28,18 @@ const (
 
 // Main is the TestMain of every package whose tests call New. It builds bins
 // with the developer's own environment (go build needs its module and build
-// caches), then isolates git for the rest of the process: HOME and a global
+// caches), then drops the repo-locating variables a git-spawned parent
+// exports and isolates git for the rest of the process: HOME and a global
 // config holding the test identity in one temp directory, no system config.
 func Main(m *testing.M, bins ...testbin.Bin) {
 	cleanupBins, err := testbin.Build(bins...)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+
+	if err := git.UnsetRepoEnv(); err != nil {
+		panic(err)
 	}
 
 	home, err := os.MkdirTemp("", "gittest-home")
@@ -87,6 +92,11 @@ func New(t *testing.T) *Repo {
 func isolationError(getenv func(string) string) string {
 	if getenv("GIT_CONFIG_NOSYSTEM") != "1" || getenv("GIT_CONFIG_GLOBAL") == "" {
 		return "gittest: process not isolated; make gittest.Main the package's TestMain"
+	}
+	for _, key := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"} {
+		if getenv(key) != "" {
+			return "gittest: " + key + " is set and would redirect git to another repo; gittest.Main unsets it"
+		}
 	}
 	return ""
 }

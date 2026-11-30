@@ -8,6 +8,7 @@ import "github.com/wailsapp/wails/v3/pkg/application"
 // a page's calls which worktree it shows (Registry.showInPage).
 type pageKey struct{}
 
-// pageMiddleware puts the calling page into each request's context under
-// pageKey. nil in the desktop build: every window there is the registry's.
-var pageMiddleware application.Middleware
+// assetMiddleware wraps every request a page makes. The server-mode build
+// also puts the calling page into the request's context under pageKey; in
+// the desktop build every window is the registry's.
+var assetMiddleware application.Middleware = guardRuntime

@@ -12,7 +12,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-func init() { pageMiddleware = tagPage }
+func init() { assetMiddleware = application.ChainMiddleware(guardRuntime, tagPage) }
 
 // tagPage names the calling page by its runtime's client id, which every
 // runtime request carries. Wails knows a page as a window (BrowserWindow)

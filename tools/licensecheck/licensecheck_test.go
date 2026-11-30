@@ -20,12 +20,12 @@ func TestCheckReportsOnlyDisallowedLicences(t *testing.T) {
 				{Name: "a", Version: "1.0.0", Licence: "MIT"},
 				{Name: "b", Version: "1.0.0", Licence: "BSD-3-Clause"},
 				{Name: "c", Version: "1.0.0", Licence: "Apache-2.0"},
-				{Name: "d", Version: "1.0.0", Licence: "MPL-2.0"},
+				{Name: "d", Version: "1.0.0", Licence: "ISC"},
 			},
 			want: nil,
 		},
 		{
-			name: "one GPL-3.0 dependency among allowed ones",
+			name: "a GPL-3.0 and a weak-copyleft MPL-2.0 dependency among allowed ones",
 			deps: []Dependency{
 				{Name: "a", Version: "1.0.0", Licence: "MIT"},
 				{Name: "b", Version: "1.0.0", Licence: "BSD-3-Clause"},
@@ -33,7 +33,49 @@ func TestCheckReportsOnlyDisallowedLicences(t *testing.T) {
 				{Name: "d", Version: "1.0.0", Licence: "Apache-2.0"},
 				{Name: "e", Version: "1.0.0", Licence: "MPL-2.0"},
 			},
-			want: []Dependency{{Name: "c", Version: "1.0.0", Licence: "GPL-3.0"}},
+			want: []Dependency{
+				{Name: "c", Version: "1.0.0", Licence: "GPL-3.0"},
+				{Name: "e", Version: "1.0.0", Licence: "MPL-2.0"},
+			},
+		},
+		{
+			name: "PSF-2.0 and a choice with one allowed licence",
+			deps: []Dependency{
+				{Name: "a", Version: "1.0.0", Licence: "PSF-2.0"},
+				{Name: "b", Version: "1.0.0", Licence: "(MPL-2.0 OR Apache-2.0)"},
+				{Name: "c", Version: "1.0.0", Licence: "GPL-3.0 OR MIT"},
+			},
+			want: nil,
+		},
+		{
+			name: "a choice without an allowed licence, and a compound with AND",
+			deps: []Dependency{
+				{Name: "a", Version: "1.0.0", Licence: "(GPL-3.0 OR EPL-2.0)"},
+				{Name: "b", Version: "1.0.0", Licence: "MIT AND GPL-3.0"},
+			},
+			want: []Dependency{
+				{Name: "a", Version: "1.0.0", Licence: "(GPL-3.0 OR EPL-2.0)"},
+				{Name: "b", Version: "1.0.0", Licence: "MIT AND GPL-3.0"},
+			},
+		},
+		{
+			name: "anything but IDs joined by OR in at most one pair of parentheses, though it names an allowed licence",
+			deps: []Dependency{
+				{Name: "and", Version: "1.0.0", Licence: "(MIT OR GPL-3.0) AND GPL-3.0"},
+				{Name: "with", Version: "1.0.0", Licence: "GPL-3.0 WITH Classpath-exception-2.0 OR MIT"},
+				{Name: "nested", Version: "1.0.0", Licence: "((MIT OR GPL-3.0))"},
+				{Name: "inner", Version: "1.0.0", Licence: "MIT OR (GPL-3.0)"},
+				{Name: "unbalanced", Version: "1.0.0", Licence: "(MIT OR GPL-3.0"},
+				{Name: "empty", Version: "1.0.0", Licence: "MIT OR "},
+			},
+			want: []Dependency{
+				{Name: "and", Version: "1.0.0", Licence: "(MIT OR GPL-3.0) AND GPL-3.0"},
+				{Name: "with", Version: "1.0.0", Licence: "GPL-3.0 WITH Classpath-exception-2.0 OR MIT"},
+				{Name: "nested", Version: "1.0.0", Licence: "((MIT OR GPL-3.0))"},
+				{Name: "inner", Version: "1.0.0", Licence: "MIT OR (GPL-3.0)"},
+				{Name: "unbalanced", Version: "1.0.0", Licence: "(MIT OR GPL-3.0"},
+				{Name: "empty", Version: "1.0.0", Licence: "MIT OR "},
+			},
 		},
 	}
 	for _, tt := range tests {
@@ -55,6 +97,39 @@ func TestCheckAllowsOFLForTheBundledFontsOnly(t *testing.T) {
 
 	if want := []Dependency{other}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Check() = %+v, want %+v", got, want)
+	}
+}
+
+func TestCheckAllowsEPLChoiceForElkjsOnly(t *testing.T) {
+	const choice = "EPL-2.0 OR GPL-3.0-or-later"
+	elk := Dependency{Name: "elkjs", Version: "0.12.1", Licence: choice}
+	other := Dependency{Name: "some-lib", Version: "1.0.0", Licence: choice}
+	gplOnly := Dependency{Name: "elkjs", Version: "0.12.1", Licence: "GPL-3.0-or-later"}
+
+	got := Check([]Dependency{elk, other, gplOnly})
+
+	if want := []Dependency{other, gplOnly}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Check() = %+v, want %+v", got, want)
+	}
+}
+
+func TestCheckAllowsUnlicense(t *testing.T) {
+	if got := Check([]Dependency{{Name: "robust-predicates", Version: "3.0.3", Licence: "Unlicense"}}); len(got) != 0 {
+		t.Errorf("Check() = %+v, want none", got)
+	}
+}
+
+func TestNoticesStateWhichLicenceElkjsIsUsedUnderAndWhereItsSourceIs(t *testing.T) {
+	got := Notices([]Dependency{{Name: "elkjs", Version: "0.12.1", Licence: "EPL-2.0 OR GPL-3.0-or-later", Text: "EPL text"}})
+
+	for _, want := range []string{
+		"elkjs 0.12.1\nEPL-2.0 (offered as \"EPL-2.0 OR GPL-3.0-or-later\"; Gärtli uses EPL-2.0)\n\n",
+		"https://github.com/kieler/elkjs (tag 0.12.1)",
+		"https://github.com/eclipse-elk/elk.\n\nEPL text",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Notices() lacks %q:\n%s", want, got)
+		}
 	}
 }
 

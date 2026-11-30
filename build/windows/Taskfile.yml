@@ -62,14 +62,15 @@ tasks:
 
   package:dryrun:
     summary:
-      Builds the zip (exe, LICENSE, bin/) and the NSIS installer into dist/, mirroring release.yml's
-      linux-windows job
+      Builds the zip (exe, LICENSE, THIRD-PARTY-NOTICES.txt, bin/) and the NSIS installer into
+      dist/, mirroring release.yml's linux-windows job
     deps:
       - task: create:nsis:installer
     cmds:
       - mkdir -p dist
       - rm -f dist/{{.ASSET_NAME}}-windows-amd64.zip
       - zip -j dist/{{.ASSET_NAME}}-windows-amd64.zip {{.BIN_DIR}}/{{.APP_NAME}}.exe LICENSE
+        {{.BIN_DIR}}/THIRD-PARTY-NOTICES.txt
       - cd build/windows && zip ../../dist/{{.ASSET_NAME}}-windows-amd64.zip bin/{{.APP_NAME}}
         bin/{{.APP_NAME}}.cmd
       - cp {{.BIN_DIR}}/{{.APP_NAME}}-amd64-installer.exe
@@ -94,6 +95,7 @@ tasks:
     dir: build/windows/nsis
     deps:
       - task: build
+      - task: :notices
     preconditions:
       - sh: '[ "{{.INSTALL_SCOPE}}" = "user" ] || [ "{{.INSTALL_SCOPE}}" = "machine" ]'
         msg: "INSTALL_SCOPE must be 'user' or 'machine', got '{{.INSTALL_SCOPE}}'"

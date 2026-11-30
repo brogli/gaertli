@@ -5,6 +5,7 @@ package repocheck_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -43,25 +44,29 @@ func glossaryRetiredTerms(t *testing.T, root string) []string {
 }
 
 // findGlossaryHits scans root's docs/ (except glossary.md itself),
-// README.md and frontend/src/**/*.{vue,ts} for any of terms, case
-// insensitive. A code identifier is camel-case and never matches a
+// README.md and frontend/src/**/*.{vue,ts} for any of terms starting a
+// word, case insensitive: "text diffs" holds "text diff", "context diff"
+// does not. A code identifier is camel-case and never matches a
 // space-containing term.
 func findGlossaryHits(t *testing.T, root string, terms []string) []glossaryHit {
 	t.Helper()
 	var hits []glossaryHit
+	patterns := make([]*regexp.Regexp, len(terms))
+	for i, term := range terms {
+		patterns[i] = regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(term))
+	}
 
 	checkFile := func(path string) {
 		content, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		lower := strings.ToLower(string(content))
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, term := range terms {
-			if strings.Contains(lower, strings.ToLower(term)) {
+		for i, term := range terms {
+			if patterns[i].Match(content) {
 				hits = append(hits, glossaryHit{file: rel, term: term})
 			}
 		}
@@ -104,11 +109,11 @@ func TestGlossaryTermsUsedConsistently(t *testing.T) {
 			t.Fatal(err)
 		}
 		doc := filepath.Join(dir, "docs", "some-doc.md")
-		if err := os.WriteFile(doc, []byte("Open the workspace picker to switch repos.\n"), 0o644); err != nil {
+		if err := os.WriteFile(doc, []byte("Open the workspace pickers to switch repos.\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 
-		hits := findGlossaryHits(t, dir, []string{"workspace picker"})
+		hits := findGlossaryHits(t, dir, []string{"workspace picker", "pace pick"})
 
 		if len(hits) != 1 {
 			t.Fatalf("findGlossaryHits(fixture) = %v, want exactly one hit", hits)

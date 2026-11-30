@@ -5,4 +5,10 @@
 // own copy of this ambient declaration.
 interface Window {
   __e2eLogRowsCalls: Array<{ from: number; to: number }>
+  __e2eMarkdownEdited?: boolean
+  __violations: string[]
+  __pwned?: string
+  _wails?: {
+    dispatchWailsEvent?: (event: { name: string; data: unknown; sender: string }) => void
+  }
 }

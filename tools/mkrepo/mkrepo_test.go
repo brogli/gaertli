@@ -1,3 +1,5 @@
+// Requirements: QA-MNT-03
+
 package mkrepo
 
 import (
@@ -121,4 +123,19 @@ func nonEmptyLines(s string) []string {
 		}
 	}
 	return lines
+}
+
+func TestBuildLeavesTheRepoNamedByAnInheritedGitDirAlone(t *testing.T) {
+	outside := t.TempDir()
+	gittest.Run(t, outside, "init")
+	t.Setenv("GIT_DIR", filepath.Join(outside, ".git"))
+	t.Setenv("GIT_WORK_TREE", outside)
+
+	if err := Build(t.Context(), filepath.Join(t.TempDir(), "repo"), smallConfig(5)); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := gittest.Out(t, outside, "for-each-ref"); got != "" {
+		t.Errorf("outside repo gained refs:\n%s", got)
+	}
 }

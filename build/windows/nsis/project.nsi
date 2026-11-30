@@ -121,6 +121,7 @@ Section
     SetOutPath $INSTDIR
     
     !insertmacro wails.files
+    File "..\..\..\bin\THIRD-PARTY-NOTICES.txt"
 
     SetOutPath $INSTDIR\bin
     File "..\bin\gaertli" "..\bin\gaertli.cmd"
