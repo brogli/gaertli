@@ -4,9 +4,13 @@ package session
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +18,7 @@ import (
 	"github.com/brogli/gaertli/internal/core/coretest"
 	"github.com/brogli/gaertli/internal/git"
 	"github.com/brogli/gaertli/internal/git/gittest"
+	"github.com/brogli/gaertli/internal/graph"
 	"github.com/brogli/gaertli/internal/watch"
 )
 
@@ -150,7 +155,7 @@ func TestRepoLogBeginLoadIsIdempotent(t *testing.T) {
 func TestRepoLogSnapshotClampsWindowAndReportsState(t *testing.T) {
 	r := &Repo{}
 	gen, _ := r.LogBeginLoad()
-	r.LogAppend(gen, core.LogCommit{SHA: "a"}, core.LogCommit{SHA: "b"})
+	appendCommits(r.LogAppend, gen, shaA, shaB)
 
 	view := r.LogSnapshot(0, 10)
 	if view.Loaded != 2 || view.Done || view.Err != nil {
@@ -171,12 +176,12 @@ func TestRepoLogSnapshotClampsWindowAndReportsState(t *testing.T) {
 func TestRepoLogIndicesOfMapsSHAsToRowIndices(t *testing.T) {
 	r := &Repo{}
 	gen, _ := r.LogBeginLoad()
-	r.LogAppend(gen, core.LogCommit{SHA: "a"}, core.LogCommit{SHA: "b"}, core.LogCommit{SHA: "c"})
+	appendCommits(r.LogAppend, gen, shaA, shaB, shaC)
 
-	indices, resultGen := r.LogIndicesOf(map[core.SHA]bool{"c": true, "a": true, "z": true})
+	indices, resultGen := r.LogIndicesOf(map[core.SHA]bool{shaC: true, shaA: true, shaD: true})
 
 	if !slices.Equal(indices, []int{0, 2}) {
-		t.Errorf("indices = %v, want [0 2] (a and c, in row order; z absent)", indices)
+		t.Errorf("indices = %v, want [0 2] (a and c, in row order; d absent)", indices)
 	}
 	if resultGen != gen {
 		t.Errorf("generation = %d, want %d", resultGen, gen)
@@ -186,11 +191,11 @@ func TestRepoLogIndicesOfMapsSHAsToRowIndices(t *testing.T) {
 func TestWorktreeLogIndicesOfPrefersTheFilteredViewWhenActive(t *testing.T) {
 	w := &Worktree{Repo: &Repo{}}
 	baseGen, _ := w.Repo.LogBeginLoad()
-	w.Repo.LogAppend(baseGen, core.LogCommit{SHA: "base"})
+	appendCommits(w.Repo.LogAppend, baseGen, shaA)
 	filterGen := w.FilterBegin(core.LogFilter{Path: "x"}, func() {})
-	w.FilterAppend(filterGen, core.LogCommit{SHA: "filtered"})
+	appendCommits(w.FilterAppend, filterGen, shaB)
 
-	indices, gen, filtered := w.LogIndicesOf(map[core.SHA]bool{"filtered": true, "base": true})
+	indices, gen, filtered := w.LogIndicesOf(map[core.SHA]bool{shaB: true, shaA: true})
 
 	if !filtered {
 		t.Error("filtered = false, want true: a filter is active")
@@ -206,9 +211,9 @@ func TestWorktreeLogIndicesOfPrefersTheFilteredViewWhenActive(t *testing.T) {
 func TestWorktreeLogIndicesOfFallsBackToTheBaseLogWithNoFilterActive(t *testing.T) {
 	w := &Worktree{Repo: &Repo{}}
 	gen, _ := w.Repo.LogBeginLoad()
-	w.Repo.LogAppend(gen, core.LogCommit{SHA: "a"})
+	appendCommits(w.Repo.LogAppend, gen, shaA)
 
-	indices, resultGen, filtered := w.LogIndicesOf(map[core.SHA]bool{"a": true})
+	indices, resultGen, filtered := w.LogIndicesOf(map[core.SHA]bool{shaA: true})
 
 	if filtered {
 		t.Error("filtered = true, want false: no filter active")
@@ -366,5 +371,76 @@ func TestManagerCloseTearsDownThePollerAndTheLastWorktreesWatcher(t *testing.T) 
 	}
 	if pollers[1].closeCount != 1 {
 		t.Errorf("second worktree's poller Close() called %d times, want 1", pollers[1].closeCount)
+	}
+}
+
+func TestLogSnapshotReturnsEachCommitAsAppended(t *testing.T) {
+	sha256 := core.SHA(strings.Repeat("e", 64))
+	want := []core.LogCommit{
+		{
+			SHA: shaA, ShortSHA: string(shaA[:9]), Author: "Ann", AuthorAt: 1700000000, Subject: "tip",
+			Refs:         []core.RefLabel{{Name: "main", Kind: core.BranchRef}},
+			CheckedOutIn: []string{"/wt"},
+			Graph:        core.GraphRow{Edges: []core.GraphEdge{{Lane: 0, Kind: core.OutEdge}}},
+		},
+		{SHA: sha256, ShortSHA: string(sha256[:7]), Author: "Ann", AuthorAt: 1600000000, Subject: "root", Graph: core.GraphRow{Edges: []core.GraphEdge{{Lane: 0, Kind: core.InEdge}}}},
+	}
+	r := &Repo{}
+	gen, _ := r.LogBeginLoad()
+	layout := graph.NewLayout()
+	r.LogAppend(gen, want[0], layout.Next(graph.Commit{SHA: string(shaA), Parents: []string{string(sha256)}}))
+	r.LogAppend(gen, want[1], layout.Next(graph.Commit{SHA: string(sha256)}))
+
+	if got := r.LogSnapshot(0, 2).Rows; !reflect.DeepEqual(got, want) {
+		t.Errorf("rows = %+v,\nwant %+v", got, want)
+	}
+	if index, found := r.LogIndexOf(sha256); index != 1 || !found {
+		t.Errorf("LogIndexOf(sha256) = %d, %v; want 1, true", index, found)
+	}
+}
+
+func TestLogLongerThanOneChunkReadsBackInOrder(t *testing.T) {
+	r := &Repo{}
+	gen, _ := r.LogBeginLoad()
+	const n = chunkRows*2 + 1
+	for i := range n {
+		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(fmt.Sprintf("%040x", i)), Subject: strconv.Itoa(i)}, graph.Row{})
+	}
+
+	view := r.LogSnapshot(chunkRows-1, chunkRows+1)
+	if view.Loaded != n || len(view.Rows) != 2 || view.Rows[0].Subject != strconv.Itoa(chunkRows-1) || view.Rows[1].Subject != strconv.Itoa(chunkRows) {
+		t.Errorf("rows across the chunk boundary = %+v (loaded %d), want subjects %d, %d of %d", view.Rows, view.Loaded, chunkRows-1, chunkRows, n)
+	}
+	if index, found := r.LogIndexOf(core.SHA(fmt.Sprintf("%040x", n-1))); index != n-1 || !found {
+		t.Errorf("LogIndexOf(last) = %d, %v; want %d, true", index, found, n-1)
+	}
+}
+
+// A SHA-256 hash ending in 12 zero bytes holds a SHA-1 hash's 20 bytes.
+func TestLogIndexOfMatchesOnlyTheWholeHash(t *testing.T) {
+	sha256 := core.SHA(strings.Repeat("a", 40) + strings.Repeat("0", 24))
+	r := &Repo{}
+	gen, _ := r.LogBeginLoad()
+	appendCommits(r.LogAppend, gen, sha256)
+
+	for _, sha := range []core.SHA{shaA, "", "aa"} {
+		if index, found := r.LogIndexOf(sha); found {
+			t.Errorf("LogIndexOf(%q) = %d, true; want not found", sha, index)
+		}
+	}
+}
+
+var (
+	shaA = core.SHA(strings.Repeat("a", 40))
+	shaB = core.SHA(strings.Repeat("b", 40))
+	shaC = core.SHA(strings.Repeat("c", 40))
+	shaD = core.SHA(strings.Repeat("d", 40))
+)
+
+// appendCommits appends a graphless commit per sha through add, a
+// Repo.LogAppend or Worktree.FilterAppend.
+func appendCommits(add func(int, core.LogCommit, graph.Row), gen int, shas ...core.SHA) {
+	for _, sha := range shas {
+		add(gen, core.LogCommit{SHA: sha}, graph.Row{})
 	}
 }

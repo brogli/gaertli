@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"maps"
@@ -140,7 +141,7 @@ func (c *Core) streamLog(ctx context.Context, wt *session.Worktree, gen int) {
 	repo := wt.Repo
 	progress := func(loaded int, done bool) { c.emitLogProgress(repo.Key, gen, loaded, done, nil) }
 	loaded, logErr := streamCommits(ctx, wt, core.LogFilter{}, true,
-		func(commit core.LogCommit) { repo.LogAppend(gen, commit) }, progress)
+		func(commit core.LogCommit, g graph.Row) { repo.LogAppend(gen, commit, g) }, progress)
 
 	var tips map[string]string
 	if logErr == nil {
@@ -155,11 +156,11 @@ func (c *Core) streamLog(ctx context.Context, wt *session.Worktree, gen int) {
 }
 
 // streamCommits runs filter's git log call, parses every record into a
-// LogCommit (with its graph row unless filter is flat), and hands each to
-// appendRow; progress fires for the first row and then every
+// LogCommit and its graph row (the zero Row if filter is flat), and hands
+// each to appendRow; progress fires for the first row and then every
 // progressInterval, never with done.
 func streamCommits(ctx context.Context, wt *session.Worktree, filter core.LogFilter, background bool,
-	appendRow func(core.LogCommit), progress func(loaded int, done bool),
+	appendRow func(core.LogCommit, graph.Row), progress func(loaded int, done bool),
 ) (loaded int, err *core.Error) {
 	checkedOut, ckErr := worktreeCheckouts(ctx, wt.Runner, wt.Path, background)
 	if ckErr != nil {
@@ -177,12 +178,11 @@ func streamCommits(ctx context.Context, wt *session.Worktree, filter core.LogFil
 			return err
 		}
 		commit.CheckedOutIn = checkedOut[commit.SHA]
+		var row graph.Row
 		if !flat {
-			commit.Graph = toGraphRow(layout.Next(graph.Commit{
-				SHA: string(commit.SHA), Parents: parents, BranchTip: isBranchTip(commit),
-			}))
+			row = layout.Next(graph.Commit{SHA: string(commit.SHA), Parents: parents, BranchTip: isBranchTip(commit)})
 		}
-		appendRow(commit)
+		appendRow(commit, row)
 		loaded++
 		if loaded == 1 || time.Since(lastEmit) >= progressInterval {
 			progress(loaded, false)
@@ -264,26 +264,37 @@ func (c *Core) emitLogProgress(repoKey string, gen, loaded int, done bool, err *
 	c.sink(core.Event{Name: "log:progress", Repo: repoKey, Payload: payload})
 }
 
-// parseLogRecord parses one logFormat record.
+// parseLogRecord parses one logFormat record. Each string it returns is
+// its own allocation, never a slice of the record, so a kept commit does not
+// keep git's whole record alive.
 func parseLogRecord(record []byte) (commit core.LogCommit, parents []string, err error) {
-	fields := strings.Split(string(record), "\x1f")
-	if len(fields) != 7 {
-		return core.LogCommit{}, nil, core.Errorf(core.Internal, "log record has %d fields, want 7", len(fields))
+	var fields [7][]byte
+	if n := bytes.Count(record, []byte{0x1f}) + 1; n != len(fields) {
+		return core.LogCommit{}, nil, core.Errorf(core.Internal, "log record has %d fields, want %d", n, len(fields))
 	}
-	authorAt, convErr := strconv.ParseInt(fields[4], 10, 64)
+	rest := record
+	for i := range len(fields) - 1 {
+		fields[i], rest, _ = bytes.Cut(rest, []byte{0x1f})
+	}
+	fields[len(fields)-1] = rest
+
+	authorAt, convErr := strconv.ParseInt(string(fields[4]), 10, 64)
 	if convErr != nil {
 		return core.LogCommit{}, nil, core.Errorf(core.Internal, "log record authorAt: %v", convErr)
 	}
-	parents = strings.Fields(fields[2])
-	commit = core.LogCommit{
-		SHA:      core.SHA(fields[0]),
-		ShortSHA: fields[1],
-		Author:   fields[3],
-		AuthorAt: authorAt,
-		Refs:     parseRefs(fields[5]),
-		Subject:  fields[6],
+	sha := core.SHA(fields[0])
+	if err := sha.Validate(); err != nil {
+		return core.LogCommit{}, nil, err
 	}
-	return commit, parents, nil
+	commit = core.LogCommit{
+		SHA:      sha,
+		ShortSHA: string(sha[:min(len(fields[1]), len(sha))]),
+		Author:   string(fields[3]),
+		AuthorAt: authorAt,
+		Refs:     parseRefs(string(fields[5])),
+		Subject:  string(fields[6]),
+	}
+	return commit, strings.Fields(string(fields[2])), nil
 }
 
 // parseRefs classifies --decorate=full's %D decoration string into labels.
@@ -319,16 +330,6 @@ func refFromPath(path string) core.RefLabel {
 		}
 	}
 	return core.RefLabel{Name: path}
-}
-
-// toGraphRow converts graph's leaf type to core's JSON DTO; the leaf
-// package never imports core.
-func toGraphRow(row graph.Row) core.GraphRow {
-	edges := make([]core.GraphEdge, len(row.Edges))
-	for i, e := range row.Edges {
-		edges[i] = core.GraphEdge{Lane: e.Lane, Kind: core.EdgeKind(e.Kind), Colour: e.Colour}
-	}
-	return core.GraphRow{Lane: row.Lane, Colour: row.Colour, Edges: edges, Overflow: row.Overflow}
 }
 
 // worktreeCheckouts maps a commit SHA to every worktree path currently at

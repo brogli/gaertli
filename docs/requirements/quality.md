@@ -1,6 +1,6 @@
 # Quality attributes (QA)
 
-## Performance (reference repo: 100k commits, normal dev machine)
+## Performance (reference repo: 100k commits, a graph as wide as a big project's with some 28 lines side by side, normal dev machine)
 
 | ID         | Requirement                                                                                                                                                                                                                                                                          |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
