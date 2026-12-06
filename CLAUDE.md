@@ -6,7 +6,8 @@ hands-off by Claude sessions.
 Read `docs/requirements/README.md` (what), `docs/architecture/README.md` (how it is built) and
 `docs/conventions/README.md` (how its code and docs are written) first, each an index of its folder,
 then only the topic files a task needs. `docs/testing.md` is the testing strategy, `docs/ci.md` what
-the CI pipelines do, `docs/releasing.md` how builds and releases work.
+the CI pipelines do, `docs/releasing.md` how builds and releases work,
+`docs/performance-measurement.md` the measured memory and log latency on large repos.
 
 ## Process
 
