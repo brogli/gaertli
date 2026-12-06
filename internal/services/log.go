@@ -35,6 +35,10 @@ const logTimeout = 10 * time.Minute
 // logFormat is the git log record layout LoadLog streams.
 const logFormat = "%H%x1f%h%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s%x00"
 
+// textFormat is logFormat with its refs left empty: LogRows reads rows'
+// text back with it.
+var textFormat = strings.Replace(logFormat, "%D", "", 1)
+
 // LoadLog implements core.API.
 func (c *Core) LoadLog(ctx context.Context, id core.WorktreeID) error {
 	wt, err := c.sessions.Get(id)
@@ -45,7 +49,7 @@ func (c *Core) LoadLog(ctx context.Context, id core.WorktreeID) error {
 	if !ok {
 		// Another window of this repo loaded it, or is loading it: the
 		// caller's window learns the current count the same way.
-		view := wt.LogSnapshot(0, 0)
+		view, _ := wt.LogSnapshot(0, 0, nil) // no rows: nothing to read
 		c.emitLogProgress(wt.Repo.Key, view.Generation, view.Loaded, view.Done, view.Err)
 		return nil
 	}
@@ -59,11 +63,48 @@ func (c *Core) LogRows(ctx context.Context, id core.WorktreeID, from, to int) (c
 	if err != nil {
 		return core.LogRowsResult{}, err
 	}
-	view := wt.LogSnapshot(from, to)
+	view, err := wt.LogSnapshot(from, to, func(hashes []core.SHA) ([]session.CommitText, error) {
+		return commitText(ctx, wt, hashes)
+	})
+	if err != nil {
+		return core.LogRowsResult{}, err
+	}
 	return core.LogRowsResult{
 		Rows: headFor(view.Rows, wt.Path), Loaded: view.Loaded, Done: view.Done, Error: view.Err,
 		Generation: view.Generation,
 	}, nil
+}
+
+// commitText reads the text of the commits hashes names, in their order. A
+// hash git lacks fails it with git's error.
+func commitText(ctx context.Context, wt *session.Worktree, hashes []core.SHA) ([]session.CommitText, error) {
+	var stdin bytes.Buffer
+	for _, h := range hashes {
+		stdin.WriteString(string(h) + "\n")
+	}
+	result, err := wt.Runner.Run(ctx, git.Call{
+		Dir: wt.Path, ReadOnly: true, Stdin: stdin.Bytes(),
+		Args: []string{"log", "--no-walk=unsorted", "--stdin", "--format=" + textFormat},
+	})
+	if err != nil {
+		return nil, core.ErrorOf(err)
+	}
+	records := nulRecords(result.Stdout)
+	if len(records) != len(hashes) {
+		return nil, core.Errorf(core.Internal, "git log read %d commits, want %d", len(records), len(hashes))
+	}
+	text := make([]session.CommitText, len(records))
+	for i, record := range records {
+		c, _, err := parseLogRecord([]byte(record))
+		if err != nil {
+			return nil, err
+		}
+		if c.SHA != hashes[i] {
+			return nil, core.Errorf(core.Internal, "git log read %s in place of %s", c.SHA, hashes[i])
+		}
+		text[i] = session.CommitText{ShortSHA: c.ShortSHA, Author: c.Author, Subject: c.Subject, AuthorAt: c.AuthorAt}
+	}
+	return text, nil
 }
 
 // headFor puts the HEAD label on path's own HEAD commit, before its refs,
@@ -290,7 +331,7 @@ func parseLogRecord(record []byte) (commit core.LogCommit, parents []string, err
 	}
 	commit = core.LogCommit{
 		SHA:      sha,
-		ShortSHA: string(sha[:min(len(fields[1]), len(sha))]),
+		ShortSHA: string(fields[1][:min(len(fields[1]), len(sha))]),
 		Author:   string(fields[3]),
 		AuthorAt: authorAt,
 		Refs:     parseRefs(string(fields[5])),
