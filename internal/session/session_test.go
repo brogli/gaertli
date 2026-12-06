@@ -375,10 +375,10 @@ func TestManagerCloseTearsDownThePollerAndTheLastWorktreesWatcher(t *testing.T) 
 }
 
 func TestLogSnapshotReturnsEachCommitAsAppended(t *testing.T) {
-	sha256 := core.SHA(strings.Repeat("e", 64))
+	tip, sha256 := core.SHA(strings.Repeat("f", 64)), core.SHA(strings.Repeat("e", 64))
 	want := []core.LogCommit{
 		{
-			SHA: shaA, ShortSHA: string(shaA[:9]), Author: "Ann", AuthorAt: 1700000000, Subject: "tip",
+			SHA: tip, ShortSHA: string(tip[:9]), Author: "Ann", AuthorAt: 1700000000, Subject: "tip",
 			Refs:         []core.RefLabel{{Name: "main", Kind: core.BranchRef}},
 			CheckedOutIn: []string{"/wt"},
 			Graph:        core.GraphRow{Edges: []core.GraphEdge{{Lane: 0, Kind: core.OutEdge}}},
@@ -388,7 +388,7 @@ func TestLogSnapshotReturnsEachCommitAsAppended(t *testing.T) {
 	r := &Repo{}
 	gen, _ := r.LogBeginLoad()
 	layout := graph.NewLayout()
-	r.LogAppend(gen, want[0], layout.Next(graph.Commit{SHA: string(shaA), Parents: []string{string(sha256)}}), nil)
+	r.LogAppend(gen, want[0], layout.Next(graph.Commit{SHA: string(tip), Parents: []string{string(sha256)}}), nil)
 	r.LogAppend(gen, want[1], layout.Next(graph.Commit{SHA: string(sha256)}), nil)
 
 	if got := r.LogSnapshot(0, 2).Rows; !reflect.DeepEqual(got, want) {
@@ -413,6 +413,35 @@ func TestLogLongerThanOneChunkReadsBackInOrder(t *testing.T) {
 	}
 	if indices, _ := r.LogIndicesOf(map[core.SHA]bool{core.SHA(fmt.Sprintf("%040x", n-1)): true}); !slices.Equal(indices, []int{n - 1}) {
 		t.Errorf("LogIndicesOf(last) = %v, want [%d]", indices, n-1)
+	}
+}
+
+// An octopus merge opens three lanes that rows below share until the
+// middle one closes at a root, its lane left free: each row's lanes read
+// back as laid out.
+func TestLogGraphRowsReadBackAsLaidOut(t *testing.T) {
+	sha := func(c string) string { return strings.Repeat(c, 40) }
+	history := []graph.Commit{
+		{SHA: sha("a"), Parents: []string{sha("b"), sha("c"), sha("d")}},
+		{SHA: sha("b"), Parents: []string{sha("e")}},
+		{SHA: sha("c")},
+		{SHA: sha("d"), Parents: []string{sha("e")}},
+		{SHA: sha("e")},
+	}
+	r := &Repo{}
+	gen, _ := r.LogBeginLoad()
+	layout := graph.NewLayout()
+	var want []core.GraphRow
+	for _, c := range history {
+		row := layout.Next(c)
+		want = append(want, graphRow(row, nil))
+		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(c.SHA)}, row, nil)
+	}
+
+	for i, row := range r.LogSnapshot(0, len(history)).Rows {
+		if !reflect.DeepEqual(row.Graph, want[i]) {
+			t.Errorf("row %d graph = %+v, want %+v", i, row.Graph, want[i])
+		}
 	}
 }
 
