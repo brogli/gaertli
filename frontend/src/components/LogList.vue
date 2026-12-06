@@ -167,7 +167,7 @@ watchEffect(() => {
   const missing = visibleRows.value.filter(({ row }) => !row).map(({ item }) => item.index)
   const [first] = missing
   const last = missing.at(-1)
-  if (first !== undefined && last !== undefined) void log.rows(first, last + 1)
+  if (first !== undefined && last !== undefined) void log.showRows(first, last + 1)
 })
 
 // log.jumpTo sets pendingScrollTo: scroll that row into view and clear it.

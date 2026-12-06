@@ -75,6 +75,41 @@ describe('log store', () => {
     expect(Facade.LogRows).toHaveBeenCalledTimes(1)
   })
 
+  it('showRows() calls made while one is in flight send only the latest next', async () => {
+    const log = useLogStore()
+    await log.load('/repo')
+    let resolve!: (value: unknown) => void
+    Facade.LogRows.mockReturnValueOnce(new Promise((r) => (resolve = r)))
+
+    const first = log.showRows(0, 1)
+    void log.showRows(100, 101)
+    void log.showRows(200, 201)
+    resolve(rowsResult([rowFixture('a')]))
+    await first
+    await flushPromises()
+
+    expect(Facade.LogRows.mock.calls.map(([, from, to]) => [from, to])).toEqual([
+      [0, 1],
+      [200, 201],
+    ])
+    expect(log.rowCache.has(0)).toBe(true)
+  })
+
+  it('rows() still returns its rows while showRows() requests are coalesced', async () => {
+    const log = useLogStore()
+    await log.load('/repo')
+    Facade.LogRows.mockImplementation((_wt: string, from: number) =>
+      Promise.resolve(rowsResult([rowFixture(`r${from}`)])),
+    )
+
+    void log.showRows(0, 1)
+    void log.showRows(100, 101)
+    void log.showRows(200, 201)
+    const rows = await log.rows(500, 501)
+
+    expect(rows.map((r) => r.sha)).toEqual(['r500'])
+  })
+
   it('caches the rows LogRows returned as they are, not wrapped in reactive proxies', async () => {
     const log = useLogStore()
     await log.load('/repo')

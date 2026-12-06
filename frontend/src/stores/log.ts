@@ -16,6 +16,8 @@ type RowView = {
   cache: Map<number, LogCommit>
   generation: number
   pending: Map<string, Promise<LogCommit[]>>
+  viewportBusy: boolean
+  viewportQueued: [from: number, to: number] | null
 }
 
 // The row cache holds the rows last fetched, a few screens' worth around what
@@ -27,7 +29,13 @@ export const ROW_CACHE_SIZE = 2000
 export const DETAILS_CACHE_SIZE = 50
 
 function newRowView(): RowView {
-  return { cache: shallowReactive(new Map<number, LogCommit>()), generation: 0, pending: new Map() }
+  return {
+    cache: shallowReactive(new Map<number, LogCommit>()),
+    generation: 0,
+    pending: new Map(),
+    viewportBusy: false,
+    viewportQueued: null,
+  }
 }
 
 // setBounded sets key in map, then drops its oldest entries beyond max.
@@ -240,6 +248,26 @@ export const useLogStore = defineStore('log', () => {
     return request
   }
 
+  // showRows loads the rows the list shows into the cache. Scrolling asks for
+  // many windows; one runs at a time and only the newest asked-for window
+  // follows it. Callers that need their rows use rows().
+  async function showRows(from: number, to: number): Promise<void> {
+    const view = activeView.value
+    if (view.viewportBusy) {
+      view.viewportQueued = [from, to]
+      return
+    }
+    view.viewportBusy = true
+    try {
+      await rows(from, to)
+    } finally {
+      view.viewportBusy = false
+      const next = view.viewportQueued
+      view.viewportQueued = null
+      if (next) void showRows(...next)
+    }
+  }
+
   async function fetchRows(view: RowView, from: number, to: number): Promise<LogCommit[]> {
     const result = await Facade.LogRows(wt, from, to)
     const fetched = result.rows ?? []
@@ -372,6 +400,7 @@ export const useLogStore = defineStore('log', () => {
     rowCache,
     load,
     rows,
+    showRows,
     select,
     selectFile,
     nextMatch,
