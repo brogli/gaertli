@@ -2,7 +2,6 @@ package session
 
 import (
 	"encoding/hex"
-	"strings"
 	"unique"
 
 	"github.com/brogli/gaertli/internal/core"
@@ -19,6 +18,7 @@ const chunkRows = 8192
 // owner's mutex guards it.
 type logState struct {
 	chunks [][]logRow // every chunk but the last holds chunkRows rows
+	flat   bool       // rows have no graph: an author-filtered view
 	done   bool
 	err    *core.Error
 	gen    int
@@ -65,14 +65,14 @@ func (s *logState) finish(gen int, err *core.Error) bool {
 }
 
 // view is the stream's state with rows [from, to), clamped to
-// [0, len(rows)).
+// [0, s.len()).
 func (s *logState) view(from, to int) LogView {
 	loaded := s.len()
 	from = min(max(from, 0), loaded)
 	to = min(max(to, from), loaded)
 	rows := make([]core.LogCommit, 0, to-from)
 	for i := from; i < to; i++ {
-		rows = append(rows, s.row(i).commit())
+		rows = append(rows, s.row(i).commit(s.flat))
 	}
 	return LogView{Rows: rows, Loaded: loaded, Done: s.done, Generation: s.gen, Err: s.err}
 }
@@ -80,8 +80,11 @@ func (s *logState) view(from, to int) LogView {
 // indexOf returns sha's row index.
 func (s *logState) indexOf(sha core.SHA) (index int, found bool) {
 	key, ok := shaBytes(sha)
+	if !ok {
+		return 0, false
+	}
 	for i := range s.len() {
-		if ok && s.row(i).sha == key {
+		if s.row(i).sha == key {
 			return i, true
 		}
 	}
@@ -128,32 +131,26 @@ type rowLabels struct {
 }
 
 // newLogRow keeps commit, whose SHA must be a valid commit hash, with g as
-// its graph row.
+// its graph row. It keeps commit's strings as they are: none may be a slice
+// of a larger string.
 func newLogRow(commit core.LogCommit, g graph.Row) logRow {
 	row := logRow{
 		shaLen:   uint8(len(commit.SHA) / 2),
 		shortLen: uint8(len(commit.ShortSHA)),
 		authorAt: commit.AuthorAt,
 		author:   unique.Make(commit.Author),
-		subject:  strings.Clone(commit.Subject),
+		subject:  commit.Subject,
 		graph:    g,
 	}
 	row.sha, _ = shaBytes(commit.SHA)
 	if len(commit.Refs) > 0 || len(commit.CheckedOutIn) > 0 {
-		row.labels = &rowLabels{refs: cloneRefs(commit.Refs), checkedOutIn: commit.CheckedOutIn}
+		row.labels = &rowLabels{refs: commit.Refs, checkedOutIn: commit.CheckedOutIn}
 	}
 	return row
 }
 
-func cloneRefs(refs []core.RefLabel) []core.RefLabel {
-	out := make([]core.RefLabel, len(refs))
-	for i, ref := range refs {
-		out[i] = core.RefLabel{Name: strings.Clone(ref.Name), Kind: ref.Kind}
-	}
-	return out
-}
-
-func (r *logRow) commit() core.LogCommit {
+// commit expands r; a flat view's rows get no graph.
+func (r *logRow) commit(flat bool) core.LogCommit {
 	sha := hex.EncodeToString(r.sha[:r.shaLen])
 	c := core.LogCommit{
 		SHA:      core.SHA(sha),
@@ -161,7 +158,9 @@ func (r *logRow) commit() core.LogCommit {
 		Author:   r.author.Value(),
 		AuthorAt: r.authorAt,
 		Subject:  r.subject,
-		Graph:    graphRow(r.graph),
+	}
+	if !flat {
+		c.Graph = graphRow(r.graph)
 	}
 	if r.labels != nil {
 		c.Refs, c.CheckedOutIn = r.labels.refs, r.labels.checkedOutIn
@@ -172,12 +171,8 @@ func (r *logRow) commit() core.LogCommit {
 var edgeKinds = [...]core.EdgeKind{graph.Through: core.ThroughEdge, graph.In: core.InEdge, graph.Out: core.OutEdge}
 
 // graphRow converts graph's leaf type to core's JSON DTO; the leaf package
-// never imports core. A flat log's rows have no lanes and stay the zero
-// GraphRow.
+// never imports core.
 func graphRow(row graph.Row) core.GraphRow {
-	if row.Below == nil {
-		return core.GraphRow{}
-	}
 	edges := row.Edges()
 	out := make([]core.GraphEdge, len(edges))
 	for i, e := range edges {

@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"maps"
@@ -263,34 +264,37 @@ func (c *Core) emitLogProgress(repoKey string, gen, loaded int, done bool, err *
 	c.sink(core.Event{Name: "log:progress", Repo: repoKey, Payload: payload})
 }
 
-// parseLogRecord parses one logFormat record.
+// parseLogRecord parses one logFormat record. Each string it returns is
+// its own allocation, never a slice of the record, so a kept commit does not
+// keep git's whole record alive.
 func parseLogRecord(record []byte) (commit core.LogCommit, parents []string, err error) {
-	rest := string(record)
-	if n := strings.Count(rest, "\x1f") + 1; n != 7 {
-		return core.LogCommit{}, nil, core.Errorf(core.Internal, "log record has %d fields, want 7", n)
+	var fields [7][]byte
+	if n := bytes.Count(record, []byte{0x1f}) + 1; n != len(fields) {
+		return core.LogCommit{}, nil, core.Errorf(core.Internal, "log record has %d fields, want %d", n, len(fields))
 	}
-	var fields [7]string
+	rest := record
 	for i := range len(fields) - 1 {
-		fields[i], rest, _ = strings.Cut(rest, "\x1f")
+		fields[i], rest, _ = bytes.Cut(rest, []byte{0x1f})
 	}
-	fields[6] = rest
-	authorAt, convErr := strconv.ParseInt(fields[4], 10, 64)
+	fields[len(fields)-1] = rest
+
+	authorAt, convErr := strconv.ParseInt(string(fields[4]), 10, 64)
 	if convErr != nil {
 		return core.LogCommit{}, nil, core.Errorf(core.Internal, "log record authorAt: %v", convErr)
 	}
-	if err := core.SHA(fields[0]).Validate(); err != nil {
+	sha := core.SHA(fields[0])
+	if err := sha.Validate(); err != nil {
 		return core.LogCommit{}, nil, err
 	}
-	parents = strings.Fields(fields[2])
 	commit = core.LogCommit{
-		SHA:      core.SHA(fields[0]),
-		ShortSHA: fields[1],
-		Author:   fields[3],
+		SHA:      sha,
+		ShortSHA: string(sha[:min(len(fields[1]), len(sha))]),
+		Author:   string(fields[3]),
 		AuthorAt: authorAt,
-		Refs:     parseRefs(fields[5]),
-		Subject:  fields[6],
+		Refs:     parseRefs(string(fields[5])),
+		Subject:  string(fields[6]),
 	}
-	return commit, parents, nil
+	return commit, strings.Fields(string(fields[2])), nil
 }
 
 // parseRefs classifies --decorate=full's %D decoration string into labels.

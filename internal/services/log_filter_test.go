@@ -3,6 +3,7 @@
 package services
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -349,4 +350,26 @@ func TestFirstFilteredRowObservableWellUnderFullStreamDuration(t *testing.T) {
 	}
 
 	waitForLogRows(t, c, id) // drain the background stream so it doesn't leak noise into later tests
+}
+
+func TestAuthorFilteredRowsHaveNoGraph(t *testing.T) {
+	t.Parallel()
+	repo := gittest.New(t)
+	gittest.Commit(t, repo.Dir, "a.txt", "a", "first")
+	gittest.Commit(t, repo.Dir, "a.txt", "b", "second")
+	c, wt := openWorktree(t, repo.Dir)
+
+	if err := c.SetLogFilter(t.Context(), wt, core.LogFilter{Author: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	res := waitForLogRows(t, c, wt)
+
+	if len(res.Rows) != 2 {
+		t.Fatalf("Rows = %+v, want both commits", res.Rows)
+	}
+	for _, r := range res.Rows {
+		if !reflect.DeepEqual(r.Graph, core.GraphRow{}) {
+			t.Errorf("row %q Graph = %+v, want none", r.Subject, r.Graph)
+		}
+	}
 }

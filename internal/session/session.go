@@ -281,13 +281,16 @@ func (w *Worktree) FilterRestart(cancel context.CancelFunc) (filter core.LogFilt
 }
 
 // restartLocked cancels whatever filtered load is running, bumps the
-// generation and clears the accumulated rows. filterMu must be held.
+// generation and clears the accumulated rows, for w.filter. filterMu must
+// be held.
 func (w *Worktree) restartLocked(cancel context.CancelFunc) (gen int) {
 	if w.filterCancel != nil {
 		w.filterCancel()
 	}
 	w.filterCancel = cancel
-	return w.filtered.restart()
+	gen = w.filtered.restart()
+	w.filtered.flat = w.filter.Flat()
+	return gen
 }
 
 // FilterAppend adds a commit as a filtered load streams in, as
