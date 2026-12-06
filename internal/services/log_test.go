@@ -450,8 +450,15 @@ func hasRefLabel(rows []core.LogCommit, name string) bool {
 // rows records, delayMS apart.
 func streamFakeLog(t *testing.T, c *Core, id core.WorktreeID, rows, delayMS int) {
 	t.Helper()
+	streamFakeRecords(t, c, id, buildLogFixture(rows), delayMS)
+}
+
+// streamFakeRecords points id's runner at fakegit, whose log calls stream
+// records, delayMS apart.
+func streamFakeRecords(t *testing.T, c *Core, id core.WorktreeID, records []byte, delayMS int) {
+	t.Helper()
 	file := filepath.Join(t.TempDir(), "records")
-	if err := os.WriteFile(file, buildLogFixture(rows), 0o644); err != nil {
+	if err := os.WriteFile(file, records, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("FAKEGIT_STREAM_FILE", file)

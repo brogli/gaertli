@@ -90,6 +90,11 @@ sequenceDiagram
 - Lanes are assigned as the commits stream, as lazygit does: a row needs only the previous row's
   lanes and its own commit.
 - A lane's colour is decided from the commit's own ref decorations, so it costs no extra git call.
+- A row keeps only the lines that start or end at its commit; the lanes passing it are shared with
+  the rows around it, and whole rows are built only for the rows a window reads. On a wide history
+  the passing lanes would otherwise be most of the log's memory.
+- Rows are kept compact and grow in fixed-size chunks, so a long log is never copied as it streams
+  in.
 - A path filter keeps the graph valid, since git rewrites parents across the commits it filters out.
   A new filter kills the running filtered log.
 - A `refs` change restarts the log only if the ref tips differ from those of the last finished load.

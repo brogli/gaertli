@@ -11,6 +11,7 @@ import (
 
 	"github.com/brogli/gaertli/internal/core"
 	"github.com/brogli/gaertli/internal/git"
+	"github.com/brogli/gaertli/internal/graph"
 	"github.com/brogli/gaertli/internal/jobs"
 	"github.com/brogli/gaertli/internal/watch"
 )
@@ -181,12 +182,13 @@ func (r *Repo) LogBeginReload() (gen int, ok bool) {
 	return r.log.restart(), true
 }
 
-// LogAppend adds rows as they stream in; a no-op if gen is stale (a
-// superseded stream still draining).
-func (r *Repo) LogAppend(gen int, rows ...core.LogCommit) {
+// LogAppend adds a commit as it streams in, g its graph row (commit.Graph
+// is ignored); a no-op if gen is stale (a superseded stream still
+// draining).
+func (r *Repo) LogAppend(gen int, commit core.LogCommit, g graph.Row) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.log.add(gen, rows)
+	r.log.add(gen, commit, g)
 }
 
 // LogFinish marks the load complete; err is non-nil on failure. tips is the
@@ -242,16 +244,11 @@ func (r *Repo) LogSnapshot(from, to int) LogView {
 func (r *Repo) LogIndexOf(sha core.SHA) (index int, found bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for i, c := range r.log.rows {
-		if c.SHA == sha {
-			return i, true
-		}
-	}
-	return 0, false
+	return r.log.indexOf(sha)
 }
 
 // LogIndicesOf returns, in row order, the indices of every row whose SHA is
-// in shas, and the log's current generation. Reads r.log.rows in place
+// in shas, and the log's current generation. Reads the rows in place
 // under the lock: no copy, unlike LogSnapshot.
 func (r *Repo) LogIndicesOf(shas map[core.SHA]bool) (indices []int, generation int) {
 	r.mu.Lock()
@@ -293,12 +290,13 @@ func (w *Worktree) restartLocked(cancel context.CancelFunc) (gen int) {
 	return w.filtered.restart()
 }
 
-// FilterAppend adds rows as a filtered load streams in; a no-op if gen is
-// stale (a superseded stream still draining).
-func (w *Worktree) FilterAppend(gen int, rows ...core.LogCommit) {
+// FilterAppend adds a commit as a filtered load streams in, as
+// Repo.LogAppend does; a no-op if gen is stale (a superseded stream still
+// draining).
+func (w *Worktree) FilterAppend(gen int, commit core.LogCommit, g graph.Row) {
 	w.filterMu.Lock()
 	defer w.filterMu.Unlock()
-	w.filtered.add(gen, rows)
+	w.filtered.add(gen, commit, g)
 }
 
 // FilterFinish marks a filtered load complete; err is non-nil on failure. A
@@ -370,66 +368,6 @@ func (w *Worktree) FilterClear() {
 	}
 	w.filterActive, w.filter, w.filterCancel = false, core.LogFilter{}, nil
 	w.filtered = logState{gen: w.filtered.gen}
-}
-
-// logState is one streamed log: its rows so far, whether the stream has
-// finished and how, and the generation stamping the current stream. Its
-// owner's mutex guards it.
-type logState struct {
-	rows []core.LogCommit
-	done bool
-	err  *core.Error
-	gen  int
-}
-
-// restart drops the rows and bumps the generation, so a superseded
-// stream's late add and finish calls are dropped.
-func (s *logState) restart() (gen int) {
-	*s = logState{gen: s.gen + 1}
-	return s.gen
-}
-
-func (s *logState) add(gen int, rows []core.LogCommit) {
-	if gen == s.gen {
-		s.rows = append(s.rows, rows...)
-	}
-}
-
-// finish marks the stream done, reporting false if gen is stale.
-func (s *logState) finish(gen int, err *core.Error) bool {
-	if gen != s.gen {
-		return false
-	}
-	s.done, s.err = true, err
-	return true
-}
-
-// view is the stream's state with a copy of rows [from, to), clamped to
-// [0, len(rows)).
-func (s *logState) view(from, to int) LogView {
-	from = min(max(from, 0), len(s.rows))
-	to = min(max(to, from), len(s.rows))
-	return LogView{
-		Rows:       append([]core.LogCommit(nil), s.rows[from:to]...),
-		Loaded:     len(s.rows),
-		Done:       s.done,
-		Generation: s.gen,
-		Err:        s.err,
-	}
-}
-
-// indicesOf returns, in row order, the indices of every row whose SHA is in
-// shas, and the stream's current generation; no row is copied. An empty
-// shas skips the scan.
-func (s *logState) indicesOf(shas map[core.SHA]bool) (indices []int, generation int) {
-	if len(shas) > 0 {
-		for i, c := range s.rows {
-			if shas[c.SHA] {
-				indices = append(indices, i)
-			}
-		}
-	}
-	return indices, s.gen
 }
 
 // Manager mints and reuses sessions: opening the same worktree twice (by

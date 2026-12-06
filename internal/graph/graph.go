@@ -13,39 +13,56 @@ type Commit struct {
 
 // EdgeKind is the shape of one line inside a row. Lanes keep their index,
 // so only a line that ends at or starts from the row's commit changes lane.
-type EdgeKind string
+type EdgeKind uint8
 
 const (
-	Through EdgeKind = "through" // the lane passes the row, top to bottom
-	In      EdgeKind = "in"      // from the lane at the row's top into the commit: from a child
-	Out     EdgeKind = "out"     // from the commit to the lane at the row's bottom: to a parent
+	Through EdgeKind = iota // the lane passes the row, top to bottom
+	In                      // from the lane at the row's top into the commit: from a child
+	Out                     // from the commit to the lane at the row's bottom: to a parent
 )
 
 // Edge is one line on a row.
 type Edge struct {
-	Lane   int
+	Lane   uint8
 	Kind   EdgeKind
-	Colour int // the lane's own colour
+	Colour int32 // the lane's own colour
 }
 
 // Row is one commit's lane data. The lanes at a row's bottom (Through and
 // Out) are the lanes at the next row's top (Through and In).
 type Row struct {
-	Lane     int    // the lane this row's own commit sits in
-	Colour   int    // 0-based colour number, stable for Lane's lifetime, never reused
-	Edges    []Edge // Ins, then Outs, then Throughs
-	Overflow int    // lanes beyond laneCap collapsed into a "+k" marker at this row; 0 = none
+	Ends []Edge // the lines that end at or start from the commit: Ins, then Outs
+	// Below is each lane's colour at the row's bottom, -1 for a free lane.
+	// Rows share it while their lanes stay the same: never modify it.
+	Below    []int32
+	Colour   int32 // 0-based colour number, stable for Lane's lifetime, never reused
+	Overflow int32 // lanes beyond laneCap collapsed into a "+k" marker at this row; 0 = none
+	Lane     uint8 // the lane this row's own commit sits in
+}
+
+// Edges returns every line on the row: Ins, then Outs, then Throughs. A
+// Through is a lane open at the row's bottom that the commit has no line to.
+func (r Row) Edges() []Edge {
+	edges := slices.Grow(slices.Clone(r.Ends), len(r.Below))
+	for i, colour := range r.Below {
+		out := slices.ContainsFunc(r.Ends, func(e Edge) bool { return e.Kind == Out && int(e.Lane) == i })
+		if colour >= 0 && !out {
+			edges = append(edges, Edge{Lane: uint8(i), Kind: Through, Colour: colour})
+		}
+	}
+	return edges
 }
 
 // laneCap is how many lanes a Layout draws before overflow.
 const laneCap = 32
 
-// openLane is one lane's state: the SHA it is waiting for next, its colour,
-// and whether a commit sits on it already (not so for a lane a merge opened
-// for its further parent).
+// openLane is one lane's state: whether it is open, the SHA it is waiting
+// for next, its colour, and whether a commit sits on it already (not so for
+// a lane a merge opened for its further parent).
 type openLane struct {
+	open    bool
 	sha     string
-	colour  int
+	colour  int32
 	hasDots bool
 }
 
@@ -54,9 +71,15 @@ type openLane struct {
 // tools/licensecheck/adapted/lazygit.LICENSE). Stateful, one per repo load,
 // not for concurrent use.
 type Layout struct {
-	lanes    []*openLane    // index = lane number; nil = free slot
+	lanes    []openLane     // index = lane number
 	overflow map[string]int // sha -> count of hidden waiters for it
-	colours  int            // next colour to assign
+	colours  int32          // next colour to assign
+	below    []int32        // the last row's Below, handed on while the lanes stay the same
+
+	// scratch, reused by every Next
+	closing, armed []int
+	ends           []Edge
+	nextBelow      []int32
 }
 
 // NewLayout returns a Layout ready for the first commit of a load.
@@ -82,58 +105,78 @@ func (l *Layout) Next(c Commit) Row {
 		l.overflow = map[string]int{}
 	}
 
-	closing := l.closingLanes(c.SHA)
-	row := Row{Overflow: l.overflow[c.SHA]}
+	l.closingLanes(c.SHA)
+	row := Row{Overflow: int32(l.overflow[c.SHA])}
 	delete(l.overflow, c.SHA)
-	for _, i := range closing {
-		row.Edges = append(row.Edges, Edge{Lane: i, Kind: In, Colour: l.lanes[i].colour})
+	l.ends = l.ends[:0]
+	for _, i := range l.closing {
+		l.ends = append(l.ends, Edge{Lane: uint8(i), Kind: In, Colour: l.lanes[i].colour})
 	}
 
-	recolour := c.BranchTip && len(closing) > 0 && l.lanes[closing[0]].hasDots
-	own, colour, ownReal := l.ownLane(closing)
+	recolour := c.BranchTip && len(l.closing) > 0 && l.lanes[l.closing[0]].hasDots
+	own, colour, ownReal := l.ownLane()
 	if recolour {
 		colour = l.newColour()
 	}
-	row.Lane, row.Colour = own, colour
+	row.Lane, row.Colour = uint8(own), colour
 
-	outs := l.armParents(own, colour, ownReal, c.Parents)
-	for _, i := range outs {
-		row.Edges = append(row.Edges, Edge{Lane: i, Kind: Out, Colour: l.lanes[i].colour})
+	l.armParents(own, colour, ownReal, c.Parents)
+	for _, i := range l.armed {
+		l.ends = append(l.ends, Edge{Lane: uint8(i), Kind: Out, Colour: l.lanes[i].colour})
 	}
-	for i, ln := range l.lanes {
-		if ln != nil && !slices.Contains(outs, i) {
-			row.Edges = append(row.Edges, Edge{Lane: i, Kind: Through, Colour: ln.colour})
-		}
+	if len(l.ends) > 0 {
+		row.Ends = slices.Clone(l.ends)
 	}
+	row.Below = l.belowLanes()
 	return row
 }
 
-// closingLanes returns, ascending, every open lane index waiting for sha.
-func (l *Layout) closingLanes(sha string) []int {
-	var idx []int
+// belowLanes returns the lanes' colours as Row.Below, handing on the
+// previous row's slice while they are unchanged.
+func (l *Layout) belowLanes() []int32 {
+	l.nextBelow = l.nextBelow[:0]
+	for i := range l.lanes {
+		l.nextBelow = append(l.nextBelow, l.laneColour(i))
+	}
+	if !slices.Equal(l.below, l.nextBelow) {
+		l.below = slices.Clone(l.nextBelow)
+	}
+	return l.below
+}
+
+func (l *Layout) laneColour(i int) int32 {
+	if !l.lanes[i].open {
+		return -1
+	}
+	return l.lanes[i].colour
+}
+
+// closingLanes sets l.closing to every open lane index waiting for sha,
+// ascending.
+func (l *Layout) closingLanes(sha string) {
+	l.closing = l.closing[:0]
 	for i, ln := range l.lanes {
-		if ln != nil && ln.sha == sha {
-			idx = append(idx, i)
+		if ln.open && ln.sha == sha {
+			l.closing = append(l.closing, i)
 		}
 	}
-	return idx
 }
 
 // ownLane returns the lane index c's own dot sits in: the first closing
 // lane (freeing the rest), or a freshly opened one — real if a slot
 // remains under laneCap, cosmetic-only otherwise.
-func (l *Layout) ownLane(closing []int) (idx, colour int, ownReal bool) {
-	if len(closing) > 0 {
-		idx = closing[0]
+func (l *Layout) ownLane() (idx int, colour int32, ownReal bool) {
+	if len(l.closing) > 0 {
+		idx = l.closing[0]
 		colour = l.lanes[idx].colour
-		for _, i := range closing[1:] {
+		for _, i := range l.closing[1:] {
 			l.free(i)
 		}
 		return idx, colour, true
 	}
 	if idx, ok := l.freeIndex(); ok {
 		colour = l.newColour()
-		l.lanes[idx] = &openLane{colour: colour}
+		l.lanes[idx] = openLane{open: true, colour: colour}
 		return idx, colour, true
 	}
 	return laneCap - 1, l.newColour(), false
@@ -141,54 +184,53 @@ func (l *Layout) ownLane(closing []int) (idx, colour int, ownReal bool) {
 
 // armParents re-arms own for c's first parent (or frees own, a root), and
 // opens a lane per further parent (a merge). A target with no room under
-// laneCap becomes an overflow wait instead of a lane. Returns the lanes
-// armed, in parent order.
-func (l *Layout) armParents(own, colour int, ownReal bool, parents []string) []int {
+// laneCap becomes an overflow wait instead of a lane. Sets l.armed to the
+// lanes armed, in parent order.
+func (l *Layout) armParents(own int, colour int32, ownReal bool, parents []string) {
+	l.armed = l.armed[:0]
 	if len(parents) == 0 {
 		if ownReal {
 			l.free(own)
 		}
-		return nil
+		return
 	}
 
-	var armed []int
 	if ownReal {
-		l.lanes[own] = &openLane{sha: parents[0], colour: colour, hasDots: true}
-		armed = append(armed, own)
+		l.lanes[own] = openLane{open: true, sha: parents[0], colour: colour, hasDots: true}
+		l.armed = append(l.armed, own)
 	} else {
 		l.overflow[parents[0]]++
 	}
 
 	for _, p := range parents[1:] {
 		if idx, ok := l.freeIndex(); ok {
-			l.lanes[idx] = &openLane{sha: p, colour: l.newColour()}
-			armed = append(armed, idx)
+			l.lanes[idx] = openLane{open: true, sha: p, colour: l.newColour()}
+			l.armed = append(l.armed, idx)
 		} else {
 			l.overflow[p]++
 		}
 	}
-	return armed
 }
 
 // freeIndex returns the lowest free lane index under laneCap, growing lanes
-// by one nil slot if every existing index is taken. ok is false once
+// by one free slot if every existing index is taken. ok is false once
 // laneCap is reached.
 func (l *Layout) freeIndex() (int, bool) {
 	for i, ln := range l.lanes {
-		if ln == nil {
+		if !ln.open {
 			return i, true
 		}
 	}
 	if len(l.lanes) < laneCap {
-		l.lanes = append(l.lanes, nil)
+		l.lanes = append(l.lanes, openLane{})
 		return len(l.lanes) - 1, true
 	}
 	return 0, false
 }
 
-func (l *Layout) free(i int) { l.lanes[i] = nil }
+func (l *Layout) free(i int) { l.lanes[i] = openLane{} }
 
-func (l *Layout) newColour() int {
+func (l *Layout) newColour() int32 {
 	c := l.colours
 	l.colours++
 	return c

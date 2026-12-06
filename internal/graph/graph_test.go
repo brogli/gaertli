@@ -23,8 +23,8 @@ func TestLinearHistoryDrawsOneLaneIntoAndOutOfEachDot(t *testing.T) {
 		{{Lane: 0, Kind: In}},
 	}
 	for i, row := range []Row{c, b, a} {
-		if row.Lane != 0 || !slices.Equal(row.Edges, want[i]) {
-			t.Errorf("row %d = lane %d %+v, want lane 0 %+v", i, row.Lane, row.Edges, want[i])
+		if row.Lane != 0 || !slices.Equal(row.Edges(), want[i]) {
+			t.Errorf("row %d = lane %d %+v, want lane 0 %+v", i, row.Lane, row.Edges(), want[i])
 		}
 	}
 }
@@ -42,8 +42,8 @@ func TestLaneTakesANewColourAtALocalBranchTip(t *testing.T) {
 		t.Errorf("colours D %d C %d B %d A %d, want 0 0 1 1", d.Colour, c.Colour, b.Colour, a.Colour)
 	}
 	want := []Edge{{Lane: 0, Kind: In, Colour: 0}, {Lane: 0, Kind: Out, Colour: 1}}
-	if !slices.Equal(b.Edges, want) {
-		t.Errorf("B edges = %+v, want %+v", b.Edges, want)
+	if !slices.Equal(b.Edges(), want) {
+		t.Errorf("B edges = %+v, want %+v", b.Edges(), want)
 	}
 }
 
@@ -55,7 +55,7 @@ func TestMergedBranchKeepsItsLinesColourAtItsTip(t *testing.T) {
 	l.Next(Commit{SHA: "B", Parents: []string{"A"}})
 	f := l.Next(Commit{SHA: "F", Parents: []string{"A"}, BranchTip: true})
 
-	if into := m.Edges[1]; into.Lane != f.Lane || f.Colour != into.Colour {
+	if into := m.Edges()[1]; into.Lane != f.Lane || f.Colour != into.Colour {
 		t.Errorf("F colour %d, want %d of the line from M into its lane %+v", f.Colour, into.Colour, into)
 	}
 }
@@ -69,14 +69,14 @@ func TestMergeDrawsALineToEachParentsLane(t *testing.T) {
 	c := l.Next(Commit{SHA: "C", Parents: []string{"A"}})
 
 	wantM := []Edge{{Lane: 0, Kind: Out, Colour: 0}, {Lane: 1, Kind: Out, Colour: 1}}
-	if !slices.Equal(m.Edges, wantM) {
-		t.Errorf("M edges = %+v, want %+v", m.Edges, wantM)
+	if !slices.Equal(m.Edges(), wantM) {
+		t.Errorf("M edges = %+v, want %+v", m.Edges(), wantM)
 	}
 	if b.Lane != 0 || c.Lane != 1 || c.Colour != 1 {
 		t.Errorf("B lane %d, C lane %d colour %d; want B on 0, C on 1 in colour 1", b.Lane, c.Lane, c.Colour)
 	}
-	if !slices.Contains(b.Edges, Edge{Lane: 1, Kind: Through, Colour: 1}) {
-		t.Errorf("B edges = %+v, want C's lane 1 passing through", b.Edges)
+	if !slices.Contains(b.Edges(), Edge{Lane: 1, Kind: Through, Colour: 1}) {
+		t.Errorf("B edges = %+v, want C's lane 1 passing through", b.Edges())
 	}
 }
 
@@ -90,8 +90,8 @@ func TestForkDrawsEachBranchIntoTheSharedCommit(t *testing.T) {
 	a := l.Next(Commit{SHA: "A"})
 
 	want := []Edge{{Lane: 0, Kind: In, Colour: 0}, {Lane: 1, Kind: In, Colour: 1}}
-	if a.Lane != 0 || !slices.Equal(a.Edges, want) {
-		t.Errorf("A = lane %d %+v, want lane 0 %+v", a.Lane, a.Edges, want)
+	if a.Lane != 0 || !slices.Equal(a.Edges(), want) {
+		t.Errorf("A = lane %d %+v, want lane 0 %+v", a.Lane, a.Edges(), want)
 	}
 }
 
@@ -101,8 +101,8 @@ func TestOctopusMergeDrawsALineToEveryParent(t *testing.T) {
 	o := l.Next(Commit{SHA: "O", Parents: []string{"P1", "P2", "P3"}})
 
 	want := []Edge{{Lane: 0, Kind: Out, Colour: 0}, {Lane: 1, Kind: Out, Colour: 1}, {Lane: 2, Kind: Out, Colour: 2}}
-	if !slices.Equal(o.Edges, want) {
-		t.Errorf("O edges = %+v, want %+v", o.Edges, want)
+	if !slices.Equal(o.Edges(), want) {
+		t.Errorf("O edges = %+v, want %+v", o.Edges(), want)
 	}
 }
 
@@ -111,7 +111,7 @@ func TestOctopusMergeDrawsALineToEveryParent(t *testing.T) {
 // each in the same colour.
 func TestLinesMeetAtRowBoundaries(t *testing.T) {
 	l := NewLayout()
-	var above map[int]int
+	var above map[uint8]int32
 	for i, c := range randomHistory(300) {
 		row := l.Next(c)
 		top, bottom := rowEnds(row)
@@ -132,11 +132,11 @@ func TestFreedLaneIsReusedBelowTheFork(t *testing.T) {
 	r := l.Next(Commit{SHA: "R", Parents: []string{"Q"}})
 	z := l.Next(Commit{SHA: "Z", Parents: []string{"Q"}})
 
-	if !slices.Contains(r.Edges, Edge{Lane: 1, Kind: In, Colour: 1}) {
-		t.Fatalf("R edges = %+v, want Y's lane 1 ending in R", r.Edges)
+	if !slices.Contains(r.Edges(), Edge{Lane: 1, Kind: In, Colour: 1}) {
+		t.Fatalf("R edges = %+v, want Y's lane 1 ending in R", r.Edges())
 	}
-	if z.Lane != 1 || slices.ContainsFunc(z.Edges, func(e Edge) bool { return e.Kind == In }) {
-		t.Errorf("Z = lane %d %+v, want the freed lane 1 with no line from above", z.Lane, z.Edges)
+	if z.Lane != 1 || slices.ContainsFunc(z.Edges(), func(e Edge) bool { return e.Kind == In }) {
+		t.Errorf("Z = lane %d %+v, want the freed lane 1 with no line from above", z.Lane, z.Edges())
 	}
 }
 
@@ -150,8 +150,8 @@ func TestWideForkOverflowsPastCap(t *testing.T) {
 		if row.Lane >= laneCap {
 			t.Errorf("b%d Lane = %d, want < %d", i, row.Lane, laneCap)
 		}
-		if i >= laneCap && slices.ContainsFunc(row.Edges, func(e Edge) bool { return e.Kind != Through }) {
-			t.Errorf("b%d past the cap has lines into or out of its dot: %+v", i, row.Edges)
+		if i >= laneCap && slices.ContainsFunc(row.Edges(), func(e Edge) bool { return e.Kind != Through }) {
+			t.Errorf("b%d past the cap has lines into or out of its dot: %+v", i, row.Edges())
 		}
 	}
 	root := l.Next(Commit{SHA: "R"})
@@ -185,9 +185,9 @@ func randomHistory(n int) []Commit {
 
 // rowEnds maps the lanes a row's lines cross its top and bottom edges on
 // to their colours.
-func rowEnds(row Row) (top, bottom map[int]int) {
-	top, bottom = map[int]int{}, map[int]int{}
-	for _, e := range row.Edges {
+func rowEnds(row Row) (top, bottom map[uint8]int32) {
+	top, bottom = map[uint8]int32{}, map[uint8]int32{}
+	for _, e := range row.Edges() {
 		if e.Kind != Out {
 			top[e.Lane] = e.Colour
 		}
