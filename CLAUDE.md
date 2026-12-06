@@ -56,6 +56,7 @@ the CI pipelines do, `docs/releasing.md` how builds and releases work.
 
 - `nix develop --command task ci` is the CI (lint, tests, trace, repo checks). `task e2e` runs the
   mock e2e, `task e2e:real` the real-backend e2e.
+- A change to docs only needs only `nix develop --command treefmt --ci`, not `task ci`.
 - `task fmt` fixes lint findings and formatting over the whole repo. `task lint` is the same as a
   check.
 - Run checks without a pipe or under `set -o pipefail`, and chain a commit on the check's exit
