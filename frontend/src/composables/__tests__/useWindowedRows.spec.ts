@@ -2,7 +2,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
-import { MAX_HEIGHT, useWindowedRows } from '../useWindowedRows'
+import { useWindowedRows } from '../useWindowedRows'
 
 const ROW_HEIGHT = 24
 // The test setup gives every element a client height of 600.
@@ -61,7 +61,18 @@ describe('useWindowedRows', () => {
   it('keeps the spacer of the Linux log within the layout height limit', async () => {
     const { windowed } = await mountRows(LINUX_COMMITS)
 
-    expect(windowed.height.value).toBeLessThanOrEqual(MAX_HEIGHT)
+    // The browser layout cap at 200% zoom.
+    expect(windowed.height.value).toBeLessThanOrEqual(2 ** 25 / 2)
+  })
+
+  it('keeps the rows array when a scroll leaves the window unchanged', async () => {
+    const { el, windowed } = await mountRows(1000)
+    await scrollTo(el, 2410)
+    const before = windowed.rows.value
+
+    await scrollTo(el, 2415)
+
+    expect(windowed.rows.value).toBe(before)
   })
 
   it('renders the last row fully in view when scrolled to the bottom', async () => {

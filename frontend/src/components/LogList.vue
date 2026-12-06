@@ -61,9 +61,7 @@ onMounted(() => {
 
 const parentRef = ref<HTMLElement | null>(null)
 
-// Rows are one fixed-height line (subject ellipsised), so none is measured:
-// measuring shifts scrollTop while rows stream in, leaving a fresh list
-// scrolled away from the top or blank.
+// Every row is one line of this height (subject ellipsised).
 const ROW_HEIGHT = 24
 
 // A row shows this many ref labels, then "+N" naming them all on hover.

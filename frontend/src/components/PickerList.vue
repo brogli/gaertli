@@ -39,7 +39,7 @@ defineSlots<{
 }>()
 const { t } = useI18n()
 
-// Every row is one line of this height, so none is measured.
+// Every row is one line of this height.
 const ROW_HEIGHT = 28
 
 const scroller = useTemplateRef<HTMLElement>('scroller')

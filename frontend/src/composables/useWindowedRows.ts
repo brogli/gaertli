@@ -3,15 +3,15 @@ import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
 
 // Browsers cap an element's layout height at 2^25 units; at the app's 200%
 // zoom that is 16,777,216 CSS px. A taller list is scrolled scaled down.
-export const MAX_HEIGHT = 15_000_000
+const MAX_HEIGHT = 15_000_000
 
-export interface WindowedRow {
+interface WindowedRow {
   index: number
   // start is the row's offset inside the spacer, in px.
   start: number
 }
 
-export interface WindowedRowsOptions {
+interface WindowedRowsOptions {
   count: () => number
   rowHeight: number
   overscan: number
@@ -47,17 +47,19 @@ export function useWindowedRows({
     total.value <= MAX_HEIGHT ? 1 : (total.value - viewport.value) / (MAX_HEIGHT - viewport.value),
   )
 
-  const rows = computed(() => {
-    const first = Math.max(0, Math.floor(virtualTop.value / rowHeight) - overscan)
-    const last = Math.min(
-      count() - 1,
-      Math.ceil((virtualTop.value + viewport.value) / rowHeight) + overscan,
-    )
-    return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => ({
-      index: first + i,
-      start: scrollTop.value + (first + i) * rowHeight - virtualTop.value,
-    }))
-  })
+  const first = computed(() => Math.max(0, Math.floor(virtualTop.value / rowHeight) - overscan))
+  const last = computed(() =>
+    Math.min(count() - 1, Math.ceil((virtualTop.value + viewport.value) / rowHeight) + overscan),
+  )
+  // Zero at scale 1, so scrolling within a window leaves rows untouched.
+  const offset = computed(() => scrollTop.value - virtualTop.value)
+
+  const rows = computed(() =>
+    Array.from({ length: Math.max(0, last.value - first.value + 1) }, (_, i) => ({
+      index: first.value + i,
+      start: (first.value + i) * rowHeight + offset.value,
+    })),
+  )
 
   // happy-dom's ResizeObserver never reports the initial size.
   watch(scrollElement, measureViewport)

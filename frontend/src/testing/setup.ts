@@ -32,7 +32,7 @@ config.global.plugins = [
   i18n,
 ]
 
-// happy-dom has no layout engine and reports clientHeight 0, which useWindowedRows
-// reads as the viewport; every element gets a real height here, and tests needing
-// a different one override it themselves.
+// happy-dom has no layout engine and reports clientHeight 0, which
+// useWindowedRows reads as the viewport. Every element gets a real height
+// here; tests needing another override it.
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, value: 600 })
