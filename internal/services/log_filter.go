@@ -22,6 +22,19 @@ func LogArgs(f core.LogFilter) []string {
 	return logArgs(f, "", logFormat, "--topo-order", "--parents", "--decorate=full")
 }
 
+// graphKind is how a view of f keeps its graph. Under a path limit git
+// rewrites parents, and a commit read back by hash shows its own: such a
+// view keeps every row's lanes.
+func graphKind(f core.LogFilter) session.GraphKind {
+	switch {
+	case f.Flat():
+		return session.NoGraph
+	case f.Path != "":
+		return session.KeptLanes
+	}
+	return session.ReplayedGraph
+}
+
 // searchArgs is SearchLog's message match: a --grep pass over f's
 // revisions, author and path, printing only each commit's hash.
 func searchArgs(f core.LogFilter, query string) []string {
@@ -70,7 +83,7 @@ func (c *Core) SetLogFilter(ctx context.Context, id core.WorktreeID, filter core
 		return nil
 	}
 	filterCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	gen := wt.FilterBegin(filter, cancel)
+	gen := wt.FilterBegin(filter, graphKind(filter), cancel)
 	go c.streamFilteredLog(filterCtx, wt, filter, gen)
 	return nil
 }

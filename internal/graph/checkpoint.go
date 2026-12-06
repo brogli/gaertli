@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 )
 
 const (
@@ -30,7 +31,7 @@ func (l *Layout) Checkpoint() []byte {
 	for _, ln := range l.cutFor {
 		b = l.appendLane(b, ln)
 	}
-	return b
+	return slices.Clip(b)
 }
 
 // appendLane appends ln to b, its start as the rows laid out since.
@@ -73,7 +74,7 @@ func RestoreLayout(checkpoint []byte) (*Layout, error) {
 	if d.err != nil || d.Len() > 0 {
 		return nil, errMalformedCheckpoint
 	}
-	l.belowLanes()
+	l.belowLanes() // rebuilds l.below, which Next hands on while the lanes stay the same
 	return l, nil
 }
 

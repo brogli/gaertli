@@ -156,29 +156,30 @@ func (r *Repo) release() bool {
 	return r.refcount == 0
 }
 
-// LogBeginLoad marks a load started and returns its generation. ok is false
-// if a load is running or has finished.
-func (r *Repo) LogBeginLoad() (gen int, ok bool) {
+// LogBeginLoad marks a load of kind started and returns its generation. ok
+// is false if a load is running or has finished.
+func (r *Repo) LogBeginLoad(kind GraphKind) (gen int, ok bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.loading || r.log.done {
 		return r.log.gen, false
 	}
 	r.loading = true
+	r.log.begin(kind)
 	return r.log.gen, true
 }
 
-// LogBeginReload starts a load that replaces whatever is cached; ok is
-// false if a load is running. It bumps gen, so a superseded stream's late
+// LogBeginReload starts a load of kind that replaces whatever is cached; ok
+// is false if a load is running. It bumps gen, so a superseded stream's late
 // LogAppend/LogFinish calls are dropped.
-func (r *Repo) LogBeginReload() (gen int, ok bool) {
+func (r *Repo) LogBeginReload(kind GraphKind) (gen int, ok bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.loading {
 		return 0, false
 	}
 	r.loading = true
-	return r.log.restart(), true
+	return r.log.restart(kind), true
 }
 
 // LogAppend adds a commit as it streams in, with its parents as the
@@ -246,15 +247,15 @@ func (r *Repo) LogIndicesOf(shas map[core.SHA]bool) (indices []int, generation i
 	return r.log.indicesOf(shas)
 }
 
-// FilterBegin starts a new filtered load for filter, cancelling whatever
-// filtered load is running. The returned generation stamps this load's
+// FilterBegin starts a new filtered load for filter, its graph of kind,
+// cancelling whatever filtered load is running. The returned generation stamps this load's
 // FilterAppend/FilterFinish calls, so a late call from the cancelled load is
 // dropped even before its cancel takes effect.
-func (w *Worktree) FilterBegin(filter core.LogFilter, cancel context.CancelFunc) (gen int) {
+func (w *Worktree) FilterBegin(filter core.LogFilter, kind GraphKind, cancel context.CancelFunc) (gen int) {
 	w.filterMu.Lock()
 	defer w.filterMu.Unlock()
 	w.filterActive, w.filter = true, filter
-	return w.restartLocked(cancel)
+	return w.restartLocked(kind, cancel)
 }
 
 // FilterRestart restarts the active filtered load in place, with its own
@@ -267,20 +268,18 @@ func (w *Worktree) FilterRestart(cancel context.CancelFunc) (filter core.LogFilt
 	if !w.filterActive {
 		return core.LogFilter{}, 0, false
 	}
-	return w.filter, w.restartLocked(cancel), true
+	return w.filter, w.restartLocked(w.filtered.kind, cancel), true
 }
 
 // restartLocked cancels whatever filtered load is running, bumps the
-// generation and clears the accumulated rows, for w.filter. filterMu must
-// be held.
-func (w *Worktree) restartLocked(cancel context.CancelFunc) (gen int) {
+// generation and clears the accumulated rows, for a graph of kind. filterMu
+// must be held.
+func (w *Worktree) restartLocked(kind GraphKind, cancel context.CancelFunc) (gen int) {
 	if w.filterCancel != nil {
 		w.filterCancel()
 	}
 	w.filterCancel = cancel
-	gen = w.filtered.restart()
-	w.filtered.kind = graphOf(w.filter)
-	return gen
+	return w.filtered.restart(kind)
 }
 
 // FilterAppend adds a commit as a filtered load streams in, as

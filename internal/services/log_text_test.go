@@ -169,7 +169,7 @@ func TestLogRowsReadBackTheGraphTheStreamLaidOut(t *testing.T) {
 func streamedGraph(t *testing.T, wt *session.Worktree, filter core.LogFilter) []core.GraphRow {
 	t.Helper()
 	lanes := &session.Worktree{Repo: &session.Repo{}}
-	gen := lanes.FilterBegin(core.LogFilter{Path: "keeps lanes"}, func() {})
+	gen := lanes.FilterBegin(core.LogFilter{Path: "keeps lanes"}, session.KeptLanes, func() {})
 	loaded, err := streamCommits(t.Context(), wt, filter, false,
 		func(c core.LogCommit, parents []string) { lanes.FilterAppend(gen, c, parents) }, func(int, bool) {})
 	if err != nil {

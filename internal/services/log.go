@@ -44,7 +44,7 @@ func (c *Core) LoadLog(ctx context.Context, id core.WorktreeID) error {
 	if err != nil {
 		return err
 	}
-	gen, ok := wt.Repo.LogBeginLoad()
+	gen, ok := wt.Repo.LogBeginLoad(graphKind(core.LogFilter{}))
 	if !ok {
 		// Another window of this repo loaded it, or is loading it: the
 		// caller's window learns the current count the same way.
@@ -160,7 +160,7 @@ func (c *Core) ReloadLog(ctx context.Context, id core.WorktreeID) error {
 	if maps.Equal(tips, wt.Repo.LogTips()) {
 		return nil // no ref moved
 	}
-	if gen, ok := wt.Repo.LogBeginReload(); ok {
+	if gen, ok := wt.Repo.LogBeginReload(graphKind(core.LogFilter{})); ok {
 		go c.streamLog(context.WithoutCancel(ctx), wt, gen)
 	} // else a load is already running; it will record fresh tips itself
 	c.reloadFilterIfActive(ctx, wt)
