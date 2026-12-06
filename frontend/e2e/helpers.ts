@@ -16,11 +16,26 @@ export const mockDiffUrl =
 export const mockConflictUrl =
   '/?view=diff&wt=/mock/repo&kind=working&conflicted=true&file=scroll.txt'
 
-// offCentre is how many of target's heights its middle lies from scroller's.
+// offCentre is how many of target's heights its middle lies from the middle of
+// scroller's visible part, below any CodeMirror top panel covering it: that is
+// where CodeMirror centres a position it scrolls into view.
 export async function offCentre(target: Locator, scroller: Locator): Promise<number> {
   const box = (await target.boundingBox())!
-  const pane = (await scroller.boundingBox())!
-  return Math.abs(box.y + box.height / 2 - (pane.y + pane.height / 2)) / box.height
+  const { top, bottom } = await scroller.evaluate((el) => {
+    const pane = el.getBoundingClientRect()
+    const panelBottoms = [...document.querySelectorAll('.cm-panels-top')]
+      .map((panel) => panel.getBoundingClientRect())
+      .filter(
+        (p) =>
+          p.left < pane.right &&
+          p.right > pane.left &&
+          p.bottom > pane.top &&
+          p.bottom < pane.bottom,
+      )
+      .map((p) => p.bottom)
+    return { top: Math.max(pane.top, ...panelBottoms), bottom: pane.bottom }
+  })
+  return Math.abs(box.y + box.height / 2 - (top + bottom) / 2) / box.height
 }
 
 // expectNoOverlap: sorted left to right, each box's x-range ends at or
