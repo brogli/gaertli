@@ -1,31 +1,50 @@
 # Backend
 
+The Go side. The **core** works on repos; the **shell** is the desktop app around it. The component
+diagram is in [README.md](README.md).
+
 ## Structure
 
-The component diagram is in [README.md](README.md).
-
 - Dependencies point down: only the shell knows windows and Wails; below it everything is plain Go,
-  so the WSL core builds without cgo.
+  so the WSL core builds without cgo (ADR-2, ADR-3).
 - The core API is one interface per bounded context, composed into what a window may call and what
-  only the shell calls; a context owns its calls, its types and its session state, and reads the
-  others' only through their types.
-- The operation a stop leaves in progress is one kind value; its detection and what the app refuses
-  before git runs are functions of git's state files, tested as tables.
+  only the shell calls (ADR-9).
 - The shell reaches repos only through the core API. It never runs git for a repo itself.
+- Which operation is in progress, and what the app refuses before git runs, is read from git's state
+  files alone.
 - Settings belong to the shell, also for WSL repos; each core gets the part it needs, such as the
-  editor profile, when it connects. Opening a window is a shell action, since a core has no windows.
+  editor profile, when it connects.
+- Opening a window is a shell action, since a core has no windows.
 - The shell owns the one app log. A core reports its git commands and editor starts as events, so a
   WSL core's commands land in the same log and debug mode applies to every core at once.
 
 ## Calls and events
 
-- **Calls** (UI → Go) go through generated bindings and return a result or the core error. Large
-  data (log rows, file contents) always moves by call. A window can reach only the window part of
-  the API; what the shell does for itself (opening sessions, configuring a core) is not bound. A
-  value with a rule (a SHA, a full ref name, a filter naming refs) is checked once, where the call
-  enters the shell, so no core sees a malformed one and git is never handed a revision expression or
-  an option in its place.
-- **Events** (Go → UI) carry small payloads and tell the UI to reload or update:
+```mermaid
+sequenceDiagram
+  participant W as Window
+  participant S as Shell
+  participant C as Core
+  participant G as git
+  W->>S: call, through generated bindings
+  S->>S: check SHAs, ref names, filters
+  S->>C: call, in process or by RPC to a WSL core
+  C->>G: run
+  G-->>C: output, exit code
+  C-->>W: result or core error
+  Note over C,G: the watcher sees the git dir change
+  C-)S: event
+  S-)W: event, only to the windows it concerns
+  W->>S: reload by call
+```
+
+- **Calls** carry all large data (log rows, file contents). A window can reach only the window part
+  of the API.
+- **Checked on entry.** A value with a rule is checked once, where the call enters the shell, so no
+  core sees a malformed one and git is never handed a revision expression or an option in its place.
+- **Events** carry small payloads and tell the UI to reload or update (ADR-8). A WSL core's events
+  reach only windows on that distro. Payload types are declared once in Go and generated for
+  TypeScript.
 
 | Event              | Meaning                                                                 |
 | ------------------ | ----------------------------------------------------------------------- |
@@ -37,16 +56,73 @@ The component diagram is in [README.md](README.md).
 | `diff:show`        | the shell retargets an open diff window                                 |
 | `command`,`editor` | a git command ran or an editor started; for the app log, never a window |
 
-Payload types are declared once in Go and generated for TypeScript. The shell sends each event only
-to the windows it concerns (ADR-8); a WSL core's events reach only windows on that distro.
-
 ## Errors
 
-One error type crosses the core boundary, in-process and over RPC alike. It carries a failure class
-for the code to act on, a message key and arguments for the UI to translate (one class reads several
-ways), an English message for the log and as fallback, and git's command and stderr for the user to
-inspect.
+One error type crosses the core boundary, in-process and over RPC alike. It carries:
+
+- a failure class for the code to act on,
+- a message key and arguments for the UI to translate (one class reads several ways),
+- an English message for the log and as fallback,
+- git's command and stderr for the user to inspect.
 
 Failures are recognised from exit codes and the state git leaves, not from message text. Where git
 gives no other signal (a failed sign-in, a held lock) its message is matched, which is why git's
 messages run in English.
+
+## Log loading and graph
+
+```mermaid
+sequenceDiagram
+  participant W as Window
+  participant C as Core
+  participant G as git log
+  W->>C: load log
+  C->>G: start, one process
+  loop while records stream
+    G-->>C: commits
+    C->>C: assign lanes, append rows in memory
+    C-)W: log:progress
+    W->>C: read rows
+  end
+```
+
+- The first rows show at once (QA-PERF-02).
+- Lanes are assigned as the commits stream, as lazygit does: a row needs only the previous row's
+  lanes and its own commit.
+- A lane's colour is decided from the commit's own ref decorations, so it costs no extra git call.
+- A path filter keeps the graph valid, since git rewrites parents across the commits it filters out.
+  A new filter kills the running filtered log.
+- A `refs` change restarts the log only if the ref tips differ from those of the last finished load.
+
+## Noticing outside changes
+
+```mermaid
+flowchart LR
+  gitdir[(Common git dir)] -->|file-system notifications, slow poll| debounce[Debounce]
+  files[(Working-tree files)] -->|status poll while the window has focus| compare[Compare with the last poll]
+  debounce --> event([repo:changed, one scope])
+  compare --> event
+  event --> reload[Windows reload]
+```
+
+- **Git state.** Per-worktree files live inside the common git dir, so one watch covers a repo's
+  worktrees. The slow poll covers missed events and file systems without notifications.
+- **Working-tree files** are not watched. The poll slows down while status itself is slow. It
+  compares the status output plus the size and modification time of every listed file, since a
+  further edit to a listed file leaves the status output unchanged.
+- The app's own writes trigger the watcher too; debounce plus reload-after-write makes that
+  harmless.
+
+## Cancel
+
+Every git call runs in its own process group. Cancel and a timeout ask the whole group (git, its
+hooks, its transport helpers) to stop, as an interrupt in a terminal does, and kill what still runs
+after a grace period. The app never deletes a lock file: git's locks carry no owner.
+
+## External editor
+
+- A command template is split into arguments first, then filled in, and no shell runs it.
+- The editor starts detached, so it outlives the app.
+- Presets are data. On a Windows host a preset opens each file in a window of its own where the
+  editor would hand a lone file to its last window, which for a WSL remote window shows a Windows
+  path as an empty file.

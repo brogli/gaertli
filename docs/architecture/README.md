@@ -3,17 +3,25 @@
 How Gärtli is built. What it does is in [requirements](../requirements/README.md), how its code is
 written in [conventions](../conventions/README.md).
 
-## Principles
+## Documents
 
-- **Git does the work.** Every operation runs the user's own git (ADR-1).
-- **Git is the only source of truth.** The app keeps no repo data of its own (ADR-4).
-- **One core, two placements.** The backend runs in-process for local repos and inside the distro
-  for WSL repos, behind one interface (ADR-3).
-- **One process, many windows.** Windows on one repo share its log, caches and locks (ADR-8).
-- **Heavy lifting in Go.** Go builds the log and graph; the UI fetches only what it shows (ADR-5).
-- **One language, eight areas.** The core is one package of bounded-context interfaces: log,
-  changes, branches, sync, operations, conflicts, worktrees, editor; every name in code is the
-  glossary's (ADR-9).
+- [backend.md](backend.md): the shell and the core, calls, events, errors, log loading, noticing
+  outside changes, cancel, the external editor.
+- [frontend.md](frontend.md): window state, the main window, the diff window, the merge editor.
+- [git-mapping.md](git-mapping.md): which git commands back which feature.
+
+## Decisions
+
+- [ADR-1: Shell out to git](adr-1-shell-out-to-git.md)
+- [ADR-2: Wails v3](adr-2-wails-v3.md)
+- [ADR-3: One core interface, two placements](adr-3-core-placement.md)
+- [ADR-4: Git is the only source of truth](adr-4-git-is-the-only-source-of-truth.md)
+- [ADR-5: Log and graph are built in Go](adr-5-log-and-graph-in-go.md)
+- [ADR-6: Write queues by what they lock](adr-6-write-queues-by-what-they-lock.md)
+- [ADR-7: Git computes the diff, CodeMirror draws it](adr-7-diff-ui-with-codemirror-6-merge.md)
+- [ADR-8: One process, one selection per window](adr-8-one-process-selection-per-window.md)
+- [ADR-9: The core is split into bounded contexts](adr-9-bounded-contexts.md)
+- [ADR-10: The markdown preview draws git's diff itself](adr-10-markdown-preview.md)
 
 ## System context
 
@@ -35,6 +43,9 @@ C4Context
 ```
 
 ## Containers
+
+The **core** is the backend that works on repos. The **shell** is the desktop app around it:
+windows, settings, the app log.
 
 ```mermaid
 C4Container
@@ -69,9 +80,9 @@ C4Container
 C4Component
   UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
   Container_Boundary(app, "Desktop app") {
-    Component(shell, "Shell", "internal/app", "Windows, single instance, settings, app log, event routing; a generated facade picks each call's core")
+    Component(shell, "Shell", "internal/app", "Windows, single instance, settings, app log, event routing; picks each call's core")
     Component(remote, "WSL connector", "internal/remote", "Finds distros, deploys and starts a WSL core, the generated RPC client")
-    Component(core, "Core", "internal/core, internal/services", "The API, one interface per bounded context, and its implementation, one file group per context")
+    Component(core, "Core", "internal/core, internal/services", "The API, one interface per bounded context, and its implementation")
     Component(session, "Sessions", "internal/session", "Repo and worktree sessions: caches, write queues, watchers, drafts")
     Component(git, "Git runner", "internal/git", "Runs git, parses its machine-readable output")
     Component(graph, "Graph layout", "internal/graph", "Lanes over the commit stream")
@@ -92,20 +103,3 @@ C4Component
 
 The WSL core is the same core, session, runner and job code behind an RPC dispatcher instead of the
 shell.
-
-## Documents
-
-- Decisions:
-  - [ADR-1: Shell out to git](adr-1-shell-out-to-git.md)
-  - [ADR-2: Wails v3](adr-2-wails-v3.md)
-  - [ADR-3: One core interface, two placements](adr-3-core-placement.md)
-  - [ADR-4: Git is the only source of truth](adr-4-git-is-the-only-source-of-truth.md)
-  - [ADR-5: Log and graph are built in Go](adr-5-log-and-graph-in-go.md)
-  - [ADR-6: Write queues by what they lock](adr-6-write-queues-by-what-they-lock.md)
-  - [ADR-7: Git computes the diff, CodeMirror draws it](adr-7-diff-ui-with-codemirror-6-merge.md)
-  - [ADR-8: One process, one selection per window](adr-8-one-process-selection-per-window.md)
-  - [ADR-9: The core is split into bounded contexts](adr-9-bounded-contexts.md)
-  - [ADR-10: The markdown preview draws git's diff itself](adr-10-markdown-preview.md)
-- [backend.md](backend.md): shell and core responsibilities, calls, events, errors.
-- [frontend.md](frontend.md): window state, layout, diff view, merge editor.
-- [git-mapping.md](git-mapping.md): which git commands back which feature.
