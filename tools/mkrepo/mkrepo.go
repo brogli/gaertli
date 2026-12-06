@@ -18,17 +18,18 @@ import (
 // Config is the reference repo's shape.
 type Config struct {
 	Commits         int
-	FeatureBranches int
+	FeatureBranches int // open side by side, each merged and restarted in turn
 	TagCount        int
-	MergeEvery      int // advance-and-merge a feature branch back this often
+	MergeEvery      int // merge a feature branch into main this often
 	Worktrees       int
 	Seed            int64
 }
 
-// Params is docs/requirements/quality.md's reference repo: "100k commits".
-var Params = Config{Commits: 100_000, FeatureBranches: 40, TagCount: 50, MergeEvery: 500, Worktrees: 3, Seed: 42}
+// Params is docs/requirements/quality.md's reference repo: 100k commits and
+// a graph about as wide as git.git's, some 28 lines side by side.
+var Params = Config{Commits: 100_000, FeatureBranches: 28, TagCount: 50, MergeEvery: 20, Worktrees: 3, Seed: 42}
 
-const generatorVersion = "v1" // bumped by hand whenever stream's own logic changes
+const generatorVersion = "v2" // bumped by hand whenever stream's own logic changes
 
 // Fingerprint is Build's cache key: generatorVersion plus every Config
 // field, one short deterministic string.
@@ -143,44 +144,48 @@ const (
 	authorName  = "mkrepo"
 	authorEmail = "mkrepo@gaertli.invalid"
 	baseTime    = 1_700_000_000 // fixed epoch, deterministic across runs
-
-	branchAdvanceEvery = 137 // a side branch advances every 137th main-line step
 )
 
 func featureBranchName(n int) string { return fmt.Sprintf("feature-%d", n) }
 
 // stream writes cfg's deterministic git fast-import stream to w, one commit
-// per step: on "main", unless the step opens a feature branch off main's
-// tip, merges the oldest open branch back (every cfg.MergeEvery steps), or
-// advances an open branch, in rotation (every branchAdvanceEvery steps).
-// cfg.Seed picks the steps that open a branch or tag main's tip.
+// per step. Every cfg.MergeEvery steps the longest-open feature branch is
+// merged into "main"; otherwise steps alternate between "main" and the
+// feature branches in rotation. A feature branch starts off main's tip with
+// its first commit, and again with its first commit after each merge, so
+// cfg.FeatureBranches branches stay open side by side across the history,
+// as in a project with many long-lived topics. cfg.Seed picks the steps
+// that tag main's tip.
 func stream(w io.Writer, cfg Config) {
 	rng := rand.New(rand.NewPCG(uint64(cfg.Seed), uint64(cfg.Seed>>32)+1))
 	fi := &fastImport{w: w}
-
-	openAt := schedulePositions(rng, cfg.Commits, cfg.FeatureBranches)
 	tagAt := schedulePositions(rng, cfg.Commits, cfg.TagCount)
 
-	var active []string     // open feature branches, oldest first
+	var queue []string         // feature branches, next to merge first
+	fresh := map[string]bool{} // branch -> its next commit starts it off main's tip
+	for n := range cfg.FeatureBranches {
+		queue = append(queue, featureBranchName(n+1))
+		fresh[queue[n]] = true
+	}
 	tip := map[string]int{} // branch -> its current tip's mark
-	opened, tagged := 0, 0
+	tagged := 0
 
 	for i := range cfg.Commits {
 		switch {
-		case opened < len(openAt) && i == openAt[opened]:
-			branch := featureBranchName(opened + 1)
-			tip[branch] = fi.commit(branch, "start "+branch, "main")
-			active = append(active, branch)
-			opened++
-
-		case len(active) > 0 && (i+1)%cfg.MergeEvery == 0:
-			branch := active[0]
-			active = active[1:]
+		case len(queue) > 0 && (i+1)%cfg.MergeEvery == 0 && !fresh[queue[0]]:
+			branch := queue[0]
+			queue = append(queue[1:], branch)
 			tip["main"] = fi.merge("main", "merge "+branch, tip[branch])
+			fresh[branch] = true
 
-		case len(active) > 0 && i%branchAdvanceEvery == 0:
-			branch := active[i/branchAdvanceEvery%len(active)]
-			tip[branch] = fi.commit(branch, "advance "+branch, "")
+		case len(queue) > 0 && i%2 == 1:
+			branch := featureBranchName(i/2%len(queue) + 1)
+			from := ""
+			if fresh[branch] {
+				from = "main"
+				fresh[branch] = false
+			}
+			tip[branch] = fi.commit(branch, "advance "+branch, from)
 
 		default:
 			tip["main"] = fi.commit("main", fmt.Sprintf("commit %d", i), "")
@@ -222,8 +227,8 @@ type fastImport struct {
 }
 
 // commit writes one blob and one commit that modifies it, on ref; from, if
-// not "", is the ref the first commit on a brand-new branch forks from
-// (an existing ref's own tip is otherwise implicit from the stream so far).
+// not "", is the ref whose tip ref starts over from (ref's own tip is
+// otherwise implicit from the stream so far).
 // Returns the commit's own mark.
 func (fi *fastImport) commit(ref, message, from string) int {
 	parent := ""

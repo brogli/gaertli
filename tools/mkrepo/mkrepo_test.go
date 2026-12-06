@@ -84,6 +84,37 @@ func TestBuildIsACacheHitUnlessTheConfigChanges(t *testing.T) {
 	}
 }
 
+func TestBuildKeepsEveryFeatureBranchOpenAcrossTheGraph(t *testing.T) {
+	cfg := Config{Commits: 2000, FeatureBranches: 12, MergeEvery: 20, Seed: 1}
+	dir := filepath.Join(t.TempDir(), "repo")
+	if err := Build(t.Context(), dir, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := meanOpenLines(t, dir), 0.9*float64(cfg.FeatureBranches); got < want {
+		t.Errorf("mean lines open per log row = %.1f, want >= %.1f", got, want)
+	}
+}
+
+// meanOpenLines walks the log in the app's order and returns the mean
+// number of parents waited for below each row: the lines its graph keeps
+// open, however a layout places them.
+func meanOpenLines(t *testing.T, dir string) float64 {
+	t.Helper()
+	lines := nonEmptyLines(gittest.Out(t, dir, "log", "--all", "--topo-order", "--format=%H %P"))
+	waiting := map[string]bool{}
+	total := 0
+	for _, l := range lines {
+		shas := strings.Fields(l)
+		delete(waiting, shas[0])
+		for _, p := range shas[1:] {
+			waiting[p] = true
+		}
+		total += len(waiting)
+	}
+	return float64(total) / float64(len(lines))
+}
+
 // refSHAs lists every ref with its object, sorted by refname.
 func refSHAs(t *testing.T, dir string) string {
 	t.Helper()
