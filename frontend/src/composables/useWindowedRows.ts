@@ -3,6 +3,8 @@ import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
 
 // Browsers cap an element's layout height at 2^25 units; at the app's 200%
 // zoom that is 16,777,216 CSS px. A taller list is scrolled scaled down.
+// Display scaling lowers the cap further, so the scale rests on the
+// measured scroll range.
 const MAX_HEIGHT = 15_000_000
 
 interface WindowedRow {
@@ -22,6 +24,7 @@ interface WindowedRowsOptions {
 // it renders only the rows in view and keeps nothing per row. Past
 // MAX_HEIGHT, the spacer stays at MAX_HEIGHT and its scrollTop maps
 // linearly to the list's virtual offset, so every row stays reachable.
+// There, PageUp and PageDown page the list instead of the spacer.
 export function useWindowedRows({
   count,
   rowHeight,
@@ -39,13 +42,11 @@ export function useWindowedRows({
   const virtualTop = ref(0)
   // Our last scrollTop write: its scroll event must not re-derive virtualTop.
   let writtenScrollTop: number | undefined
+  // scale maps scrollTop to virtualTop; measure sets it.
+  let scale = 1
 
   const total = computed(() => count() * rowHeight)
   const height = computed(() => Math.min(total.value, MAX_HEIGHT))
-  // Maps the bottom scrollTop exactly to the last row's bottom.
-  const scale = computed(() =>
-    total.value <= MAX_HEIGHT ? 1 : (total.value - viewport.value) / (MAX_HEIGHT - viewport.value),
-  )
 
   const first = computed(() => Math.max(0, Math.floor(virtualTop.value / rowHeight) - overscan))
   const last = computed(() =>
@@ -62,14 +63,34 @@ export function useWindowedRows({
   )
 
   // happy-dom's ResizeObserver never reports the initial size.
-  watch(scrollElement, measureViewport)
-  useResizeObserver(scrollElement, measureViewport)
+  watch(scrollElement, measure)
+  useResizeObserver(scrollElement, measure)
+  // After the spacer took its new height.
+  watch(total, measure, { flush: 'post' })
   useEventListener(scrollElement, 'scroll', onScroll, { passive: true })
-  // Rows streaming in change the scale: keep the view where it is.
-  watch(scale, () => scrollToVirtual(virtualTop.value), { flush: 'post' })
+  useEventListener(scrollElement, 'keydown', onKeydown)
 
-  function measureViewport(): void {
-    viewport.value = scrollElement.value?.clientHeight ?? 0
+  function measure(): void {
+    const el = scrollElement.value
+    viewport.value = el?.clientHeight ?? 0
+    // A browser reports a too-tall element's scrollHeight as its cap, and 0
+    // before layout.
+    const reachable = Math.min(height.value, el?.scrollHeight || height.value)
+    // Maps the bottom scrollTop exactly to the last row's bottom.
+    const next =
+      total.value > reachable ? (total.value - viewport.value) / (reachable - viewport.value) : 1
+    if (next === scale) return
+    scale = next
+    // Rows streaming in change the scale: keep the view where it is.
+    scrollToVirtual(virtualTop.value)
+  }
+
+  // Native paging would move scale pages.
+  function onKeydown(event: KeyboardEvent): void {
+    const step = { PageUp: -1, PageDown: 1 }[event.key]
+    if (scale === 1 || !step) return
+    event.preventDefault()
+    scrollToVirtual(virtualTop.value + step * (viewport.value - rowHeight))
   }
 
   function onScroll(): void {
@@ -77,7 +98,7 @@ export function useWindowedRows({
     if (!el) return
     const top = el.scrollTop
     if (writtenScrollTop === undefined || Math.abs(top - writtenScrollTop) > 1)
-      virtualTop.value = top * scale.value
+      virtualTop.value = top * scale
     writtenScrollTop = undefined
     scrollTop.value = top
   }
@@ -94,8 +115,12 @@ export function useWindowedRows({
     const el = scrollElement.value
     if (!el) return
     virtualTop.value = Math.max(0, Math.min(target, total.value - viewport.value))
-    el.scrollTop = virtualTop.value / scale.value
-    writtenScrollTop = scrollTop.value = el.scrollTop
+    const before = el.scrollTop
+    // A write cancels a smooth scroll in progress.
+    if (Math.abs(virtualTop.value / scale - before) > 1) el.scrollTop = virtualTop.value / scale
+    // Only a write that moved scrollTop fires a scroll event.
+    if (el.scrollTop !== before) writtenScrollTop = el.scrollTop
+    scrollTop.value = el.scrollTop
   }
 
   return { rows, height, scrollToIndex }

@@ -1,6 +1,6 @@
 // Requirements: FR-LOG-01, QA-PERF-07
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import { useWindowedRows } from '../useWindowedRows'
 
@@ -58,11 +58,18 @@ describe('useWindowedRows', () => {
     expect(firstVisible(el, windowed.rows.value)).toBe(100)
   })
 
-  it('keeps the spacer of the Linux log within the layout height limit', async () => {
-    const { windowed } = await mountRows(LINUX_COMMITS)
+  it('renders the last row at the bottom of a scroll range the browser cut short', async () => {
+    const { count, el, windowed } = await mountRows(0)
+    const scrollHeight = 10_000_000
+    Object.defineProperty(el, 'scrollHeight', { value: scrollHeight })
+    count.value = LINUX_COMMITS
+    await nextTick()
 
-    // The browser layout cap at 200% zoom.
-    expect(windowed.height.value).toBeLessThanOrEqual(2 ** 25 / 2)
+    await scrollTo(el, scrollHeight - VIEWPORT)
+
+    const last = windowed.rows.value.at(-1)!
+    expect(last.index).toBe(LINUX_COMMITS - 1)
+    expect(last.start - el.scrollTop + ROW_HEIGHT).toBeCloseTo(VIEWPORT)
   })
 
   it('keeps the rows array when a scroll leaves the window unchanged', async () => {
@@ -160,6 +167,51 @@ describe('useWindowedRows', () => {
     el.dispatchEvent(new Event('scroll'))
     await nextTick()
 
+    expect(firstVisible(el, windowed.rows.value)).toBe(before)
+  })
+
+  it('leaves the scroll position unwritten while rows stream in at the top of a long list', async () => {
+    const { count, el } = await mountRows(1_000_000)
+    const write = vi.fn()
+    Object.defineProperty(el, 'scrollTop', { get: () => 0, set: write })
+
+    count.value = LINUX_COMMITS
+    await nextTick()
+
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('follows a one-pixel scroll after a scroll request the browser did not carry out', async () => {
+    const { el, windowed } = await mountRows(1000)
+    let top = 0
+    Object.defineProperty(el, 'scrollTop', { get: () => top, set: () => {} })
+    windowed.scrollToIndex(100)
+    await nextTick()
+
+    top = 1
+    el.dispatchEvent(new Event('scroll'))
+    await nextTick()
+
+    expect(windowed.rows.value[0]!.index).toBe(0)
+  })
+
+  it('pages a long list by one view less a row', async () => {
+    const { el, windowed } = await mountRows(LINUX_COMMITS)
+    await scrollTo(el, 5_000_000)
+    const before = firstVisible(el, windowed.rows.value)!
+
+    const down = new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true, cancelable: true })
+    el.dispatchEvent(down)
+    await nextTick()
+    expect(down.defaultPrevented).toBe(true)
+    expect(firstVisible(el, windowed.rows.value)).toBe(
+      before + (VIEWPORT - ROW_HEIGHT) / ROW_HEIGHT,
+    )
+
+    el.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true, cancelable: true }),
+    )
+    await nextTick()
     expect(firstVisible(el, windowed.rows.value)).toBe(before)
   })
 })

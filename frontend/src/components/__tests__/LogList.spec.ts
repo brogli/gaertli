@@ -639,6 +639,31 @@ describe('LogList', () => {
     expect(wrapper.find('[data-index="1509839"]').exists()).toBe(true)
   })
 
+  it('a jump issued while rows load keeps that row in view on the next scroll', async () => {
+    const { wrapper } = await mountWithRows([])
+    const log = useLogStore()
+    const list = wrapper.get<HTMLElement>('.log-list').element
+    const spacer = wrapper.get<HTMLElement>('.log-list > div').element
+    // The browser clamps scrollTop to the spacer's height.
+    let top = 0
+    Object.defineProperty(list, 'scrollTop', {
+      get: () => top,
+      set: (value: number) => {
+        top = Math.max(0, Math.min(value, parseFloat(spacer.style.height) - list.clientHeight))
+      },
+    })
+
+    log.loaded = 1000
+    log.pendingScrollTo = 900
+    await flushPromises()
+    await wrapper.vm.$nextTick()
+    top += 24
+    list.dispatchEvent(new Event('scroll'))
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.find('[data-index="900"]').exists()).toBe(true)
+  })
+
   it("clicking an arrow selects and scrolls to the commit at its line's other end, not the clicked row", async () => {
     const { wrapper, arrow } = await mountWithArrow()
 

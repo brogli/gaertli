@@ -178,6 +178,8 @@ watch(
     scrollToIndex(index, 'center')
     log.pendingScrollTo = null
   },
+  // After the spacer grew with rows loaded in the same tick.
+  { flush: 'post' },
 )
 
 // arrowTarget is the commit named by the graph arrow event happened on, if
