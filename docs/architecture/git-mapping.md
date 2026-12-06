@@ -115,12 +115,17 @@ that rebases or bisects a branch as detached, so the app reads that state itself
 
 Git's interactive rebase, run without an editor.
 
-1. **The core writes the whole todo**: `pick` the oldest, `fixup` the others in order, an `exec`
-   that amends the folded commit's message, then `pick` the rest. Git gets it through
-   `GIT_SEQUENCE_EDITOR`, which copies it using only shell builtins, so it works wherever git runs
-   hooks.
-2. **The amend sets the message**, not git's fixup handling, so the message is the same whatever
-   `commit.cleanup` says, also after a stop and `--continue`.
-3. **The rebase** runs without autostash (a hidden stash would be a second thing to resolve on a
-   conflict). A commit that joined the branch after the check stops the rebase instead of being
-   dropped.
+```
+pick  <oldest selected commit>
+fixup <each other selected commit, in order>
+exec  git commit --amend --cleanup=verbatim -C <commit carrying the message>
+pick  <each remaining commit, in order>
+```
+
+- **The core writes the whole todo.** Git gets it through `GIT_SEQUENCE_EDITOR`, which copies it
+  using only shell builtins, so it works wherever git runs hooks.
+- **The amend sets the message**, not git's fixup handling, so the message is the same whatever
+  `commit.cleanup` says, also after a stop and `--continue`.
+- **The rebase** runs without autostash (a hidden stash would be a second thing to resolve on a
+  conflict). A commit that joined the branch after the check stops the rebase instead of being
+  dropped.

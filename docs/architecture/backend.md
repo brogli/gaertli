@@ -20,15 +20,31 @@ diagram is in [README.md](README.md).
 
 ## Calls and events
 
-- **Calls** (UI → Go) go through generated bindings and return a result or the core error. Large
-  data (log rows, file contents) always moves by call. A window can reach only the window part of
-  the API.
-- **Checked on entry.** A value with a rule (a SHA, a full ref name, a filter naming refs) is
-  checked once, where the call enters the shell, so no core sees a malformed one and git is never
-  handed a revision expression or an option in its place.
-- **Events** (Go → UI) carry small payloads and tell the UI to reload or update. The shell sends
-  each only to the windows it concerns (ADR-8); a WSL core's events reach only windows on that
-  distro. Payload types are declared once in Go and generated for TypeScript.
+```mermaid
+sequenceDiagram
+  participant W as Window
+  participant S as Shell
+  participant C as Core
+  participant G as git
+  W->>S: call, through generated bindings
+  S->>S: check SHAs, ref names, filters
+  S->>C: call, in process or by RPC to a WSL core
+  C->>G: run
+  G-->>C: output, exit code
+  C-->>W: result or core error
+  Note over C,G: the watcher sees the git dir change
+  C-)S: event
+  S-)W: event, only to the windows it concerns
+  W->>S: reload by call
+```
+
+- **Calls** carry all large data (log rows, file contents). A window can reach only the window part
+  of the API.
+- **Checked on entry.** A value with a rule is checked once, where the call enters the shell, so no
+  core sees a malformed one and git is never handed a revision expression or an option in its place.
+- **Events** carry small payloads and tell the UI to reload or update (ADR-8). A WSL core's events
+  reach only windows on that distro. Payload types are declared once in Go and generated for
+  TypeScript.
 
 | Event              | Meaning                                                                 |
 | ------------------ | ----------------------------------------------------------------------- |
@@ -55,25 +71,45 @@ messages run in English.
 
 ## Log loading and graph
 
-1. One `git log` process. Records are read as they stream and appended to an in-memory list, and
-   `log:progress` tells the UI, so the first rows show at once (QA-PERF-02).
-2. Lanes are assigned as the commits stream, as lazygit does: a row needs only the previous row's
-   lanes and its own commit.
-3. A lane's colour is decided from the commit's own ref decorations, so it costs no extra git call.
-4. A path filter keeps the graph valid, since git rewrites parents across the commits it filters
-   out. A new filter kills the running filtered log.
-5. A `refs` change restarts the log only if the ref tips differ from those of the last finished
-   load.
+```mermaid
+sequenceDiagram
+  participant W as Window
+  participant C as Core
+  participant G as git log
+  W->>C: load log
+  C->>G: start, one process
+  loop while records stream
+    G-->>C: commits
+    C->>C: assign lanes, append rows in memory
+    C-)W: log:progress
+    W->>C: read rows
+  end
+```
+
+- The first rows show at once (QA-PERF-02).
+- Lanes are assigned as the commits stream, as lazygit does: a row needs only the previous row's
+  lanes and its own commit.
+- A lane's colour is decided from the commit's own ref decorations, so it costs no extra git call.
+- A path filter keeps the graph valid, since git rewrites parents across the commits it filters out.
+  A new filter kills the running filtered log.
+- A `refs` change restarts the log only if the ref tips differ from those of the last finished load.
 
 ## Noticing outside changes
 
-- **Git state.** The common git dir is watched with file-system notifications, with a slow poll for
-  missed events and file systems without notifications. Per-worktree files live inside it, so one
-  watch covers a repo's worktrees. Changes are debounced and reported as one scope of
-  `repo:changed`.
-- **Working-tree files** are not watched. Status is polled while the window has focus, slower while
-  status itself is slow. A poll compares the status output plus the size and modification time of
-  every listed file, since a further edit to a listed file leaves the status output unchanged.
+```mermaid
+flowchart LR
+  gitdir[(Common git dir)] -->|file-system notifications, slow poll| debounce[Debounce]
+  files[(Working-tree files)] -->|status poll while the window has focus| compare[Compare with the last poll]
+  debounce --> event([repo:changed, one scope])
+  compare --> event
+  event --> reload[Windows reload]
+```
+
+- **Git state.** Per-worktree files live inside the common git dir, so one watch covers a repo's
+  worktrees. The slow poll covers missed events and file systems without notifications.
+- **Working-tree files** are not watched. The poll slows down while status itself is slow. It
+  compares the status output plus the size and modification time of every listed file, since a
+  further edit to a listed file leaves the status output unchanged.
 - The app's own writes trigger the watcher too; debounce plus reload-after-write makes that
   harmless.
 
