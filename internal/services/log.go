@@ -130,7 +130,7 @@ func (c *Core) LogIndexOf(ctx context.Context, id core.WorktreeID, sha core.SHA)
 	if err != nil {
 		return core.LogIndexResult{}, err
 	}
-	index, found := wt.Repo.LogIndexOf(sha)
+	index, found := wt.LogIndexOf(sha)
 	return core.LogIndexResult{Index: index, Found: found}, nil
 }
 
@@ -141,7 +141,7 @@ func (c *Core) streamLog(ctx context.Context, wt *session.Worktree, gen int) {
 	repo := wt.Repo
 	progress := func(loaded int, done bool) { c.emitLogProgress(repo.Key, gen, loaded, done, nil) }
 	loaded, logErr := streamCommits(ctx, wt, core.LogFilter{}, true,
-		func(commit core.LogCommit, g graph.Row) { repo.LogAppend(gen, commit, g) }, progress)
+		func(commit core.LogCommit, g graph.Row, cuts []graph.Cut) { repo.LogAppend(gen, commit, g, cuts) }, progress)
 
 	var tips map[string]string
 	if logErr == nil {
@@ -157,10 +157,10 @@ func (c *Core) streamLog(ctx context.Context, wt *session.Worktree, gen int) {
 
 // streamCommits runs filter's git log call, parses every record into a
 // LogCommit and its graph row (the zero Row if filter is flat), and hands
-// each to appendRow; progress fires for the first row and then every
+// each to appendRow with the lines cut at it; progress fires for the first row and then every
 // progressInterval, never with done.
 func streamCommits(ctx context.Context, wt *session.Worktree, filter core.LogFilter, background bool,
-	appendRow func(core.LogCommit, graph.Row), progress func(loaded int, done bool),
+	appendRow func(core.LogCommit, graph.Row, []graph.Cut), progress func(loaded int, done bool),
 ) (loaded int, err *core.Error) {
 	checkedOut, ckErr := worktreeCheckouts(ctx, wt.Runner, wt.Path, background)
 	if ckErr != nil {
@@ -179,10 +179,12 @@ func streamCommits(ctx context.Context, wt *session.Worktree, filter core.LogFil
 		}
 		commit.CheckedOutIn = checkedOut[commit.SHA]
 		var row graph.Row
+		var cuts []graph.Cut
 		if !flat {
 			row = layout.Next(graph.Commit{SHA: string(commit.SHA), Parents: parents, BranchTip: isBranchTip(commit)})
+			cuts = layout.Cuts()
 		}
-		appendRow(commit, row)
+		appendRow(commit, row, cuts)
 		loaded++
 		if loaded == 1 || time.Since(lastEmit) >= progressInterval {
 			progress(loaded, false)

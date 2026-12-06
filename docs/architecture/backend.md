@@ -90,6 +90,13 @@ sequenceDiagram
 - Lanes are assigned as the commits stream, as lazygit does: a row needs only the previous row's
   lanes and its own commit.
 - A lane's colour is decided from the commit's own ref decorations, so it costs no extra git call.
+- When a row would leave fewer than two lanes free, the line that has run longest is cut: an arrow
+  ends it and its lane is free again. The lines cut toward one commit enter it through one shared
+  arrow in a lane free at its row's top, which the spare lanes guarantee unless the row above hid
+  lines; then the arrow takes the commit's own lane. Streamed rows are never rewritten, so the cut
+  keeps lanes spare for the next row's new lines instead of waiting until all 32 are taken. Most of
+  a big history's width is topic branches' lines down to old fork points; a narrow history never
+  gets an arrow.
 - A row keeps only the lines that start or end at its commit; the lanes passing it are shared with
   the rows around it, and whole rows are built only for the rows a window reads. On a wide history
   the passing lanes would otherwise be most of the log's memory.

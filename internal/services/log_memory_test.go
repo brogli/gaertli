@@ -14,7 +14,9 @@ import (
 )
 
 // Linux's and git's own histories keep about 30 lanes open on every row.
-func TestWideGraphLogKeepsUnder300BytesPerCommit(t *testing.T) {
+// Here every row needs 32, so every row cuts a line: the most cutting a log
+// can see.
+func TestWideGraphLogKeepsUnder450BytesPerCommit(t *testing.T) {
 	const rows = 50_000
 	c, id := openWorktree(t, gittest.New(t).Dir)
 	streamFakeRecords(t, c, id, wideLogFixture(rows, 32), 0)
@@ -23,8 +25,8 @@ func TestWideGraphLogKeepsUnder300BytesPerCommit(t *testing.T) {
 	loadLogQuietly(t, c, id)
 	after := heapStats()
 
-	if kept := (int64(after.HeapAlloc) - int64(before.HeapAlloc)) / rows; kept > 300 {
-		t.Errorf("log keeps %d bytes per commit, want <= 300", kept)
+	if kept := (int64(after.HeapAlloc) - int64(before.HeapAlloc)) / rows; kept > 450 {
+		t.Errorf("log keeps %d bytes per commit, want <= 450", kept)
 	}
 	if allocated := (after.TotalAlloc - before.TotalAlloc) / rows; allocated > 1024 {
 		t.Errorf("loading allocated %d bytes per commit, want <= 1024", allocated)

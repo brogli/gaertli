@@ -24,6 +24,7 @@ import { openOnConflicts } from '@/lib/openConflicts'
 import { errorHeadline } from '@/lib/errorText'
 import { iconClass } from '@/lib/icons'
 import { basename } from '@/lib/path'
+import { useNotices } from '@/lib/notice'
 import {
   RefKind,
   type LogCommit,
@@ -45,6 +46,7 @@ const log = useLogStore()
 const compare = useCompareStore()
 const { error, run, runAndClose } = useCoreCall()
 const { t } = useI18n()
+const notices = useNotices()
 
 // The cherry-pick/revert options dialog: opened by the "…" menu items only.
 const pickDialog = ref<{ verb: 'cherry-pick' | 'revert'; shas: string[] } | null>(null)
@@ -178,10 +180,33 @@ watch(
   },
 )
 
-// Ctrl/Cmd-click toggles row in the selection. Shift-click replaces the
-// selection with the range from the anchor to row. Any other plain click
-// drops a working-tree comparison and collapses the selection to this row.
+// arrowTarget is the commit named by the graph arrow event happened on, if
+// any.
+function arrowTarget(event: Event): string | null {
+  const arrow = event.target instanceof Element ? event.target.closest('[data-jump]') : null
+  return arrow?.getAttribute('data-jump') ?? null
+}
+
+// followArrow selects the commit at a graph arrow's other end and scrolls to
+// it, dropping a working-tree comparison as a plain click does. A commit not
+// streamed in yet is named in a notice.
+async function followArrow(sha: string): Promise<void> {
+  compare.dropWorkingCompare()
+  if (!(await log.jumpTo(sha))) {
+    notices.show('log-arrow', { severity: 'info', summary: t('logView.notLoadedYet') })
+  }
+}
+
+// A click on a graph arrow follows it. Otherwise Ctrl/Cmd-click toggles row
+// in the selection, Shift-click replaces the selection with the range from
+// the anchor to row, and any other plain click drops a working-tree
+// comparison and collapses the selection to this row.
 function onRowClick(row: LogCommit | undefined, index: number, event: MouseEvent): void {
+  const target = arrowTarget(event)
+  if (target) {
+    void followArrow(target)
+    return
+  }
   if (!row) return
   if (event.ctrlKey || event.metaKey) {
     void log.togglePick(row, index)
@@ -191,6 +216,24 @@ function onRowClick(row: LogCommit | undefined, index: number, event: MouseEvent
   if (event.shiftKey) void log.shiftSelectTo(index)
   else log.selectOnly(row, index)
   void log.select(row)
+}
+
+// Enter or Space on a graph arrow follows it; Enter on the row itself
+// opens the commit.
+function onRowKey(event: KeyboardEvent): void {
+  const target = arrowTarget(event)
+  if (target) {
+    event.preventDefault()
+    void followArrow(target)
+  } else if (event.key === 'Enter' && event.target === event.currentTarget) {
+    emit('open')
+  }
+}
+
+// A double-click opens the commit, unless it lands on a graph arrow: its
+// clicks follow the arrow.
+function onRowDblClick(event: MouseEvent): void {
+  if (!arrowTarget(event)) emit('open')
 }
 
 // Right-clicking a row opens the menu that fits what is selected: two or
@@ -335,8 +378,9 @@ const gitDefaults: PickOptions = { noCommit: false, recordOrigin: false }
         :style="{ transform: `translateY(${item.start}px)` }"
         tabindex="0"
         @click="onRowClick(row, item.index, $event)"
-        @dblclick="emit('open')"
-        @keydown.enter.self="emit('open')"
+        @dblclick="onRowDblClick"
+        @keydown.enter="onRowKey"
+        @keydown.space="onRowKey"
         @contextmenu.prevent="void onContextMenu($event, row, item.index)"
       >
         <template v-if="row">

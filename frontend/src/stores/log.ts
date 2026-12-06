@@ -270,17 +270,19 @@ export const useLogStore = defineStore('log', () => {
     selectedFile.value = file
   }
 
-  // jumpTo selects sha's row and asks LogList to scroll to it. A sha not
-  // found (not yet streamed, or absent) is a no-op.
-  async function jumpTo(sha: string): Promise<void> {
+  // jumpTo selects sha's row and asks LogList to scroll to it, reporting
+  // whether the active view holds it. A sha not found (not yet streamed, or
+  // absent) is a no-op.
+  async function jumpTo(sha: string): Promise<boolean> {
     const { index, found } = await Facade.LogIndexOf(wt, sha)
-    if (!found) return
+    if (!found) return false
     const [row] = await rows(index, index + 1)
     if (row) {
       selectOnly(row, index)
       void select(row)
     }
     pendingScrollTo.value = index
+    return true
   }
 
   // selectOnly collapses the selection to just row: a plain click, or a
