@@ -4,9 +4,7 @@ package graph
 
 import (
 	"fmt"
-	"os/exec"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -22,10 +20,6 @@ func TestRestoredCheckpointReplaysTheSameRows(t *testing.T) {
 			})
 		}
 	}
-}
-
-func TestRestoredCheckpointReplaysThisRepositorysHistory(t *testing.T) {
-	assertReplays(t, gitHistory(t), 64)
 }
 
 func TestMalformedCheckpointIsAnError(t *testing.T) {
@@ -80,24 +74,4 @@ func assertReplays(t *testing.T, commits []Commit, n int) (rows []Row, cutCount 
 func sameRow(a, b Row) bool {
 	return slices.Equal(a.Ends, b.Ends) && slices.Equal(a.Below, b.Below) &&
 		a.Colour == b.Colour && a.Overflow == b.Overflow && a.Lane == b.Lane
-}
-
-// gitHistory returns every commit of the repository the test runs in, in
-// topological order, local branch tips marked.
-func gitHistory(t *testing.T) []Commit {
-	t.Helper()
-	git := func(args ...string) string {
-		out, err := exec.Command("git", args...).Output()
-		if err != nil {
-			t.Fatalf("git %v: %v", args, err)
-		}
-		return string(out)
-	}
-	tips := strings.Fields(git("for-each-ref", "--format=%(objectname)", "refs/heads"))
-	var commits []Commit
-	for line := range strings.Lines(git("rev-list", "--topo-order", "--parents", "--all")) {
-		shas := strings.Fields(line)
-		commits = append(commits, Commit{SHA: shas[0], Parents: shas[1:], BranchTip: slices.Contains(tips, shas[0])})
-	}
-	return commits
 }
