@@ -44,6 +44,7 @@ describe('log store', () => {
     Facade.LogRows.mockReset().mockResolvedValue(rowsResult([rowFixture('a')]))
     Facade.ReloadLog.mockReset().mockResolvedValue(undefined)
     Facade.LogIndexOf.mockReset()
+    Facade.CommitDetails.mockReset()
     Facade.SearchLog.mockReset().mockResolvedValue({ indices: [], generation: 0, filtered: false })
     Events.On.mockReset()
   })
@@ -117,6 +118,19 @@ describe('log store', () => {
     await log.select(rowFixture('c0'))
     expect(Facade.CommitDetails).toHaveBeenCalledTimes(DETAILS_CACHE_SIZE + 2)
     expect(log.details).toEqual({ sha: 'c0' })
+  })
+
+  it('a commit selected again counts as recent: its details stay cached', async () => {
+    const log = useLogStore()
+    await log.load('/repo')
+    Facade.CommitDetails.mockImplementation((_wt: string, sha: string) => Promise.resolve({ sha }))
+
+    for (let i = 0; i < DETAILS_CACHE_SIZE; i++) await log.select(rowFixture(`c${i}`))
+    await log.select(rowFixture('c0'))
+    await log.select(rowFixture(`c${DETAILS_CACHE_SIZE}`))
+    await log.select(rowFixture('c0'))
+
+    expect(Facade.CommitDetails).toHaveBeenCalledTimes(DETAILS_CACHE_SIZE + 1)
   })
 
   it("a failed load's error shows for its own view until a newer progress", async () => {

@@ -257,6 +257,7 @@ export const useLogStore = defineStore('log', () => {
     selectedFile.value = null
     const cached = detailsCache.get(row.sha)
     if (cached) {
+      setBounded(detailsCache, row.sha, cached, DETAILS_CACHE_SIZE) // now the most recent
       details.value = cached
       return
     }
