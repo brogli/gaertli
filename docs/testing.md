@@ -25,8 +25,9 @@ Tests are the proof that a requirement holds (QA-MNT-01, QA-MNT-02).
   server mode on scratch repos, for an outside change reaching the UI and one flow per family of
   repo-changing actions.
 - **Performance on demand**, on a generated 100k-commit repo (QA-PERF).
-- **By hand** only what needs real windows, a real WSL distro or human judgement: the smoke test
-  below before a risky merge, the checklist below before a release.
+- **By hand** only what needs a native window, a real WSL distro or an installed package: the smoke
+  test below before a risky merge, the checklist below before a release. What the CI or the release
+  pipeline enforces needs no check by hand: the pipeline is the proof.
 
 ## CI
 

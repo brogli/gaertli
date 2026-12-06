@@ -25,3 +25,6 @@
   flags, exit codes) and no changelog: those live in code, tests, doc comments and git.
 - **Conventions state each convention's intent**, not its details: those live in lint and tool
   configuration and in the code.
+- **The manual checklist holds only what no automated check can see**: a native window, a real WSL
+  distro, an installed package. Each row is one short check. It never restates a requirement or what
+  a test or the CI proves, and a row goes when its test lands.
