@@ -131,6 +131,10 @@ const auraPrimary = auraSemantic.primary
 const auraDarkSurface = auraSemantic.colorScheme?.dark?.surface
 const auraDarkPrimaryColor = auraSemantic.colorScheme?.dark?.primary?.color
 
+const DARK_CLASS = 'gaertli-dark'
+
+export const isDark = (): boolean => document.documentElement.classList.contains(DARK_CLASS)
+
 // applyTheme sets the .gaertli-dark class for the setting and the OS
 // preference, and swaps @openuxkit/themes' primary and dark surface
 // palettes: a dark theme's hand-written palette, or Aura's own otherwise.
@@ -140,7 +144,7 @@ export function applyTheme(setting: Theme, osPrefersDark: boolean): void {
     theme !== undefined ||
     setting === Theme.DarkTheme ||
     (setting !== Theme.LightTheme && osPrefersDark)
-  document.documentElement.classList.toggle('gaertli-dark', dark)
+  document.documentElement.classList.toggle(DARK_CLASS, dark)
 
   updatePrimaryPalette(theme ? palette(theme.accent) : auraPrimary)
   updateSurfacePalette({ dark: theme ? theme.surface : auraDarkSurface })

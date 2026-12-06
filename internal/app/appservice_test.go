@@ -1,4 +1,4 @@
-// Requirements: FR-DIFF-07, FR-REPO-02, FR-REPO-07, FR-REPO-08, FR-REPO-10, FR-WT-05, FR-WT-08, FR-WT-09, FR-WT-16, FR-WT-20, QA-PORT-02, QA-PORT-05
+// Requirements: FR-DIFF-07, FR-DIFF-34, FR-REPO-02, FR-REPO-07, FR-REPO-08, FR-REPO-10, FR-WT-05, FR-WT-08, FR-WT-09, FR-WT-16, FR-WT-20, QA-PORT-02, QA-PORT-05
 
 package app
 
@@ -616,5 +616,30 @@ func TestListWSLDistrosOnAHostWithoutWSLIsEmptyNotAnError(t *testing.T) {
 	distros, err := (&AppService{}).ListWSLDistros(t.Context())
 	if err != nil || len(distros) != 0 {
 		t.Errorf("ListWSLDistros = %v, %v; want no distros and no error", distros, err)
+	}
+}
+
+func TestOpenURLOpensWebAndMailLinksInTheBrowser(t *testing.T) {
+	for target, want := range map[string]string{
+		"https://example.com/a?b=c#d": "https://example.com/a?b=c#d",
+		"http://example.com":          "http://example.com",
+		"HTTPS://example.com":         "https://example.com",
+		"mailto:someone@example.com":  "mailto:someone@example.com",
+	} {
+		var opened []string
+		s := &AppService{openURL: func(u string) error { opened = append(opened, u); return nil }}
+		if err := s.OpenURL(target); err != nil || !slices.Equal(opened, []string{want}) {
+			t.Errorf("OpenURL(%q) = %v, opened %q; want %q opened", target, err, opened, want)
+		}
+	}
+}
+
+func TestOpenURLRefusesEveryOtherTarget(t *testing.T) {
+	for _, target := range []string{"file:///etc/passwd", "javascript:alert(1)", "ms-settings:", `C:\x`, "docs/a.md", "#heading", "", "http:", "http:///path", "mailto:"} {
+		var opened []string
+		s := &AppService{openURL: func(u string) error { opened = append(opened, u); return nil }}
+		if err := s.OpenURL(target); err == nil || len(opened) != 0 {
+			t.Errorf("OpenURL(%q) = %v, opened %q; want an error and nothing opened", target, err, opened)
+		}
 	}
 }

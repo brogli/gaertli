@@ -71,7 +71,7 @@ func Run(assets fs.FS, args []string) error {
 	a := application.New(options(assets, reg, onPath, logger))
 	reg.Bind(a)
 	sh = shell{api: NewForwarder(reg), reg: reg, store: store, notify: wailsNotifier{app: a}, logPath: logPath, logErr: errString(logErr)}
-	a.RegisterService(application.NewService(&AppService{shell: sh, picker: wailsPicker{app: a}}))
+	a.RegisterService(application.NewService(&AppService{shell: sh, picker: wailsPicker{app: a}, openURL: a.Browser.OpenURL}))
 	a.RegisterService(application.NewService(NewSettingsService(store, reg, a.Event, logLevel)))
 	// The frontend's uncaught errors reach the same app log, at Error, via
 	// Wails' own bound log service.
@@ -123,7 +123,7 @@ func options(assets fs.FS, reg *Registry, onSecondInstance func(path string), lo
 		Logger:      logger,
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(assets),
-			Middleware: pageMiddleware,
+			Middleware: assetMiddleware,
 		},
 		Linux: application.LinuxOptions{ApplicationID: linuxAppID},
 		Mac: application.MacOptions{

@@ -20,6 +20,8 @@ contents:
     dst: '/usr/share/icons/hicolor/scalable/apps/io.github.brogli.gaertli.svg'
   - src: './build/linux/io.github.brogli.gaertli.desktop'
     dst: '/usr/share/applications/io.github.brogli.gaertli.desktop'
+  - src: './bin/THIRD-PARTY-NOTICES.txt'
+    dst: '/usr/share/doc/gaertli/THIRD-PARTY-NOTICES.txt'
   # Ubuntu's AppArmor denies user namespaces to programs without a profile;
   # WebKitGTK's sandbox needs them. Inert where AppArmor does not run.
   - src: './build/linux/apparmor/gaertli'

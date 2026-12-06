@@ -92,6 +92,7 @@ const ICON = {
   nextFile: 'angle-double-down',
   unifiedDiff: 'align-justify',
   sideBySideDiff: 'th-large',
+  markdownPreview: 'eye',
   current: 'check',
   locked: 'lock',
   dirty: 'circle-fill',

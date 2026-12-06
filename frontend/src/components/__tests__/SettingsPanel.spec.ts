@@ -1,4 +1,4 @@
-// Requirements: DIST-10, FR-DIFF-06, FR-ED-04, FR-ED-07, FR-ED-11, FR-ED-13, FR-REPO-07, FR-SYNC-06, FR-UX-01, FR-UX-02, FR-UX-04, FR-UX-06, FR-UX-17
+// Requirements: DIST-10, FR-DIFF-06, FR-DIFF-25, FR-ED-04, FR-ED-07, FR-ED-11, FR-ED-13, FR-REPO-07, FR-SYNC-06, FR-UX-01, FR-UX-02, FR-UX-04, FR-UX-06, FR-UX-17
 import { flushPromises, mount, type BaseWrapper, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -71,6 +71,7 @@ describe('SettingsPanel', () => {
     await interval.setValue(5)
     await interval.trigger('blur')
     await wrapper.get('[data-test="ignore-whitespace"] input').setValue(true)
+    await wrapper.get('[data-test="markdown-preview"] input').setValue(true)
     await wrapper.get('[data-test="debug-mode"] input').setValue(true)
     const masterChip = wrapper
       .findAll('.p-autocomplete-chip-item')
@@ -83,10 +84,20 @@ describe('SettingsPanel', () => {
       ...filled,
       autoFetchIntervalMinutes: 5,
       ignoreWhitespace: true,
+      markdownPreview: true,
       debugMode: true,
       protectedBranches: ['main'],
       theme: Theme.SystemTheme,
     })
+  })
+
+  it('shows the stored markdown preview choice', async () => {
+    SettingsService.Get.mockResolvedValue(defaultSettingsFixture({ markdownPreview: true }))
+    const wrapper = await mountPanel()
+
+    expect(
+      wrapper.get<HTMLInputElement>('[data-test="markdown-preview"] input').element.checked,
+    ).toBe(true)
   })
 
   it('the form appears only once it holds the stored settings, so no early choice is overwritten', async () => {

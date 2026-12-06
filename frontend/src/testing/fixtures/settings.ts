@@ -16,6 +16,7 @@ export function defaultSettingsFixture(overrides: Partial<Preferences> = {}): Pr
     autoFetchIntervalMinutes: 0,
     theme: Theme.SystemTheme,
     ignoreWhitespace: false,
+    markdownPreview: false,
     debugMode: false,
     ...overrides,
   }

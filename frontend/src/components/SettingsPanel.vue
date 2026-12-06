@@ -81,6 +81,7 @@ interface SettingsForm {
   diffMode: DiffMode
   autoFetchIntervalMinutes: number
   ignoreWhitespace: boolean
+  markdownPreview: boolean
   debugMode: boolean
 }
 
@@ -90,6 +91,7 @@ const form = reactive<SettingsForm>({
   diffMode: DiffMode.UnifiedDiff,
   autoFetchIntervalMinutes: 0,
   ignoreWhitespace: false,
+  markdownPreview: false,
   debugMode: false,
 })
 
@@ -195,6 +197,7 @@ async function loadForm(): Promise<void> {
     form.autoFetchIntervalMinutes = s.autoFetchIntervalMinutes
     theme.value = s.theme || SYSTEM_THEME
     form.ignoreWhitespace = s.ignoreWhitespace
+    form.markdownPreview = s.markdownPreview
     form.debugMode = s.debugMode
     Object.assign(editorProfile, s.editorProfile)
     Object.assign(worktreeFolders, s.worktreeFolders ?? {})
@@ -313,6 +316,10 @@ async function submit(): Promise<void> {
     <label class="flex flex-wrap items-center gap-2">
       <Checkbox v-model="form.ignoreWhitespace" binary data-test="ignore-whitespace" />
       {{ t('settings.ignoreWhitespace') }}
+    </label>
+    <label class="flex flex-wrap items-center gap-2">
+      <Checkbox v-model="form.markdownPreview" binary data-test="markdown-preview" />
+      {{ t('settings.markdownPreview') }}
     </label>
     <label class="flex flex-wrap items-center gap-2">
       <Checkbox v-model="form.debugMode" binary data-test="debug-mode" />

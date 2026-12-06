@@ -67,12 +67,12 @@ tasks:
       without a deb/rpm package manager
     deps:
       - task: build
+      - task: :notices
     cmds:
       - rm -rf {{.STAGE_DIR}}
       - mkdir -p {{.STAGE_DIR}}
-      - cp {{.BIN_DIR}}/{{.APP_NAME}} {{.ROOT_DIR}}/LICENSE {{.STAGE_DIR}}/
-      - task: :licence-check
-        vars: { OUT: '{{.STAGE_DIR}}/THIRD-PARTY-NOTICES.txt' }
+      - cp {{.BIN_DIR}}/{{.APP_NAME}} {{.ROOT_DIR}}/LICENSE {{.BIN_DIR}}/THIRD-PARTY-NOTICES.txt
+        {{.STAGE_DIR}}/
       - tar -C {{.STAGE_ROOT}} -czf {{.OUTPUT}} {{.APP_NAME}}
     vars:
       STAGE_ROOT: '{{.ROOT_DIR}}/bin/tarball'
@@ -84,6 +84,7 @@ tasks:
     summary: Creates a deb package
     deps:
       - task: build
+      - task: :notices
     cmds:
       - task: generate:deb
 
@@ -91,6 +92,7 @@ tasks:
     summary: Creates a rpm package
     deps:
       - task: build
+      - task: :notices
     cmds:
       - task: generate:rpm
 
@@ -98,6 +100,7 @@ tasks:
     summary: Creates a arch linux packager package
     deps:
       - task: build
+      - task: :notices
     cmds:
       - task: generate:aur
 

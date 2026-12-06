@@ -1,9 +1,9 @@
-// Requirements: FR-DIFF-02, FR-DIFF-06, FR-DIFF-07, FR-DIFF-13, FR-ED-09
+// Requirements: FR-DIFF-02, FR-DIFF-06, FR-DIFF-07, FR-DIFF-13, FR-ED-06, FR-ED-09, FR-UX-01
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
-import { commitFiles, commitSha, diffText } from './helpers'
+import { commitFiles, commitSha, diffText, notice } from './helpers'
 import { hunksText, type Git, type Repos } from './repos'
 
 // The diff window and every way of opening a file in the external editor.
@@ -80,4 +80,42 @@ test('"ignore whitespace" hides a whitespace-only change', async ({ openDiff, re
   await expect(changed).toHaveCount(0)
   await ignoreWhitespace.click()
   await expect(changed.first()).toBeVisible()
+})
+
+test.describe('with an editor command that is not on PATH', () => {
+  const missing = 'gaertli-missing-editor'
+  test.use({
+    settings: {
+      editorProfile: {
+        name: 'Missing',
+        folderCmd: `${missing} {path}`,
+        fileCmd: `${missing} {path}`,
+        fileAtLineCmd: `${missing} {path}:{line}`,
+      },
+    },
+  })
+
+  for (const [place, button] of [
+    ['file row', '.file-list li [data-test=open-editor]'],
+    ['toolbar', '.diff-toolbar [data-test=open-editor]'],
+  ] as const) {
+    test(`"Open in editor" in the ${place} shows a notice naming the command; the diff stays`, async ({
+      openDiff,
+      git,
+      repos,
+    }) => {
+      const diff = await openDiff(repos.work, {
+        kind: 'commit',
+        sha: commitSha(git, repos.work, 'docs and func b'),
+        file: 'docs/readme.md',
+      })
+      await expect(diffText(diff)).toContainText('more docs')
+
+      await diff.locator(button).first().click()
+
+      await expect(notice(diff)).toContainText(`"${missing}" is not on PATH`)
+      await expect(diffText(diff)).toContainText('more docs')
+      await expect(diff.locator('.error-banner')).toHaveCount(0)
+    })
+  }
 })
