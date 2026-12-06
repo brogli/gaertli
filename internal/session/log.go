@@ -95,7 +95,7 @@ func (s *logState) indexOf(sha core.SHA) (index int, found bool) {
 // shas, and the stream's current generation; no row is copied. An empty
 // shas skips the scan.
 func (s *logState) indicesOf(shas map[core.SHA]bool) (indices []int, generation int) {
-	keys := make(map[[32]byte]bool, len(shas))
+	keys := make(map[binarySHA]bool, len(shas))
 	for sha := range shas {
 		if key, ok := shaBytes(sha); ok {
 			keys[key] = true
@@ -115,9 +115,8 @@ func (s *logState) indicesOf(shas map[core.SHA]bool) (indices []int, generation 
 // the memory, expanded to one only for the rows a caller reads. It keeps no
 // substring of git's output, which would keep the whole record alive.
 type logRow struct {
-	sha      [32]byte // binary; a SHA-1 fills the first 20 bytes
-	shaLen   uint8    // binary length: 20 or 32
-	shortLen uint8    // ShortSHA's length in hex digits
+	sha      binarySHA
+	shortLen uint8 // ShortSHA's length in hex digits
 	authorAt int64
 	author   unique.Handle[string] // one copy per distinct author
 	subject  string
@@ -135,14 +134,17 @@ type rowLabels struct {
 // of a larger string.
 func newLogRow(commit core.LogCommit, g graph.Row) logRow {
 	row := logRow{
-		shaLen:   uint8(len(commit.SHA) / 2),
-		shortLen: uint8(len(commit.ShortSHA)),
+		shortLen: uint8(min(len(commit.ShortSHA), len(commit.SHA))),
 		authorAt: commit.AuthorAt,
 		author:   unique.Make(commit.Author),
 		subject:  commit.Subject,
 		graph:    g,
 	}
-	row.sha, _ = shaBytes(commit.SHA)
+	sha, ok := shaBytes(commit.SHA)
+	if !ok {
+		panic("session: log row with a malformed commit hash " + string(commit.SHA))
+	}
+	row.sha = sha
 	if len(commit.Refs) > 0 || len(commit.CheckedOutIn) > 0 {
 		row.labels = &rowLabels{refs: commit.Refs, checkedOutIn: commit.CheckedOutIn}
 	}
@@ -151,7 +153,7 @@ func newLogRow(commit core.LogCommit, g graph.Row) logRow {
 
 // commit expands r; a flat view's rows get no graph.
 func (r *logRow) commit(flat bool) core.LogCommit {
-	sha := hex.EncodeToString(r.sha[:r.shaLen])
+	sha := hex.EncodeToString(r.sha.bytes[:r.sha.len])
 	c := core.LogCommit{
 		SHA:      core.SHA(sha),
 		ShortSHA: sha[:r.shortLen],
@@ -181,13 +183,19 @@ func graphRow(row graph.Row) core.GraphRow {
 	return core.GraphRow{Lane: int(row.Lane), Colour: int(row.Colour), Edges: out, Overflow: int(row.Overflow)}
 }
 
+// binarySHA is a commit hash in binary: a SHA-1 fills the first 20 bytes.
+type binarySHA struct {
+	bytes [32]byte
+	len   uint8 // 20 or 32
+}
+
 // shaBytes is sha in binary, as logRow keeps it; ok is false for a
 // malformed sha.
-func shaBytes(sha core.SHA) (key [32]byte, ok bool) {
-	b, err := hex.DecodeString(string(sha))
-	if err != nil || len(b) > len(key) {
+func shaBytes(sha core.SHA) (key binarySHA, ok bool) {
+	if sha.Validate() != nil {
 		return key, false
 	}
-	copy(key[:], b)
+	n, _ := hex.Decode(key.bytes[:], []byte(sha))
+	key.len = uint8(n)
 	return key, true
 }

@@ -416,6 +416,20 @@ func TestLogLongerThanOneChunkReadsBackInOrder(t *testing.T) {
 	}
 }
 
+// A SHA-256 hash ending in 12 zero bytes holds a SHA-1 hash's 20 bytes.
+func TestLogIndexOfMatchesOnlyTheWholeHash(t *testing.T) {
+	sha256 := core.SHA(strings.Repeat("a", 40) + strings.Repeat("0", 24))
+	r := &Repo{}
+	gen, _ := r.LogBeginLoad()
+	appendCommits(r.LogAppend, gen, sha256)
+
+	for _, sha := range []core.SHA{shaA, "", "aa"} {
+		if index, found := r.LogIndexOf(sha); found {
+			t.Errorf("LogIndexOf(%q) = %d, true; want not found", sha, index)
+		}
+	}
+}
+
 var (
 	shaA = core.SHA(strings.Repeat("a", 40))
 	shaB = core.SHA(strings.Repeat("b", 40))

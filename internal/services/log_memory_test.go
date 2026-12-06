@@ -23,7 +23,7 @@ func TestWideGraphLogKeepsUnder300BytesPerCommit(t *testing.T) {
 	loadLogQuietly(t, c, id)
 	after := heapStats()
 
-	if kept := (after.HeapAlloc - before.HeapAlloc) / rows; kept > 300 {
+	if kept := (int64(after.HeapAlloc) - int64(before.HeapAlloc)) / rows; kept > 300 {
 		t.Errorf("log keeps %d bytes per commit, want <= 300", kept)
 	}
 	if allocated := (after.TotalAlloc - before.TotalAlloc) / rows; allocated > 1024 {
