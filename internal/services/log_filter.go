@@ -8,7 +8,6 @@ import (
 
 	"github.com/brogli/gaertli/internal/core"
 	"github.com/brogli/gaertli/internal/git"
-	"github.com/brogli/gaertli/internal/graph"
 	"github.com/brogli/gaertli/internal/session"
 )
 
@@ -81,7 +80,7 @@ func (c *Core) SetLogFilter(ctx context.Context, id core.WorktreeID, filter core
 func (c *Core) streamFilteredLog(ctx context.Context, wt *session.Worktree, filter core.LogFilter, gen int) {
 	progress := func(loaded int, done bool) { c.emitFilterProgress(wt.ID, gen, loaded, done, nil) }
 	loaded, logErr := streamCommits(ctx, wt, filter, false,
-		func(commit core.LogCommit, g graph.Row, cuts []graph.Cut) { wt.FilterAppend(gen, commit, g, cuts) }, progress)
+		func(commit core.LogCommit, parents []string) { wt.FilterAppend(gen, commit, parents) }, progress)
 	wt.FilterFinish(gen, logErr)
 	c.emitFilterProgress(wt.ID, gen, loaded, true, logErr)
 }

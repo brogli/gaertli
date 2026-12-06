@@ -11,7 +11,6 @@ import (
 
 	"github.com/brogli/gaertli/internal/core"
 	"github.com/brogli/gaertli/internal/git"
-	"github.com/brogli/gaertli/internal/graph"
 	"github.com/brogli/gaertli/internal/jobs"
 	"github.com/brogli/gaertli/internal/watch"
 )
@@ -182,13 +181,13 @@ func (r *Repo) LogBeginReload() (gen int, ok bool) {
 	return r.log.restart(), true
 }
 
-// LogAppend adds a commit as it streams in, g its graph row (commit.Graph
-// is ignored) and cuts the lines cut at it; a no-op if gen is stale (a
+// LogAppend adds a commit as it streams in, with its parents as the
+// stream gave them (commit.Graph is ignored); a no-op if gen is stale (a
 // superseded stream still draining).
-func (r *Repo) LogAppend(gen int, commit core.LogCommit, g graph.Row, cuts []graph.Cut) {
+func (r *Repo) LogAppend(gen int, commit core.LogCommit, parents []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.log.add(gen, commit, g, cuts)
+	r.log.add(gen, commit, parents)
 }
 
 // LogFinish marks the load complete; err is non-nil on failure. tips is the
@@ -231,7 +230,7 @@ type LogView struct {
 }
 
 // LogSnapshot returns a snapshot of rows [from, to), clamped to
-// [0, len(log)), and the gaps in their text the caller fills.
+// [0, len(log)), and the gaps the caller fills.
 func (r *Repo) LogSnapshot(from, to int) (LogView, []TextGap) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -280,17 +279,17 @@ func (w *Worktree) restartLocked(cancel context.CancelFunc) (gen int) {
 	}
 	w.filterCancel = cancel
 	gen = w.filtered.restart()
-	w.filtered.flat = w.filter.Flat()
+	w.filtered.kind = graphOf(w.filter)
 	return gen
 }
 
 // FilterAppend adds a commit as a filtered load streams in, as
 // Repo.LogAppend does; a no-op if gen is stale (a superseded stream still
 // draining).
-func (w *Worktree) FilterAppend(gen int, commit core.LogCommit, g graph.Row, cuts []graph.Cut) {
+func (w *Worktree) FilterAppend(gen int, commit core.LogCommit, parents []string) {
 	w.filterMu.Lock()
 	defer w.filterMu.Unlock()
-	w.filtered.add(gen, commit, g, cuts)
+	w.filtered.add(gen, commit, parents)
 }
 
 // FilterFinish marks a filtered load complete; err is non-nil on failure. A

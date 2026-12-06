@@ -14,7 +14,6 @@ import (
 
 	"github.com/brogli/gaertli/internal/core"
 	"github.com/brogli/gaertli/internal/git"
-	"github.com/brogli/gaertli/internal/graph"
 	"github.com/brogli/gaertli/internal/session"
 )
 
@@ -35,9 +34,9 @@ const logTimeout = 10 * time.Minute
 // logFormat is the git log record layout LoadLog streams.
 const logFormat = "%H%x1f%h%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s%x00"
 
-// textFormat is logFormat with its parents and refs left empty: LogRows
-// reads rows' text back with it.
-const textFormat = "%H%x1f%h%x1f%x1f%an%x1f%at%x1f%x1f%s%x00"
+// textFormat is logFormat with its refs left empty: LogRows reads rows'
+// text and parents back with it.
+const textFormat = "%H%x1f%h%x1f%P%x1f%an%x1f%at%x1f%x1f%s%x00"
 
 // LoadLog implements core.API.
 func (c *Core) LoadLog(ctx context.Context, id core.WorktreeID) error {
@@ -73,7 +72,8 @@ func (c *Core) LogRows(ctx context.Context, id core.WorktreeID, from, to int) (c
 	}, nil
 }
 
-// fillText fills gaps with their text, read from git in one call.
+// fillText fills gaps with their text and parents, read from git in one
+// call.
 func fillText(ctx context.Context, wt *session.Worktree, gaps []session.TextGap) error {
 	if len(gaps) == 0 {
 		return nil
@@ -82,27 +82,28 @@ func fillText(ctx context.Context, wt *session.Worktree, gaps []session.TextGap)
 	for _, g := range gaps {
 		hashes = append(hashes, g.Hashes...)
 	}
-	text, err := commitText(ctx, wt, hashes, gaps[0].Abbrev)
+	text, parents, err := commitText(ctx, wt, hashes, gaps[0].Abbrev)
 	if err != nil {
 		return err
 	}
 	for _, g := range gaps {
-		g.Fill(slices.Clone(text[:len(g.Hashes)])) // a kept segment must not hold its neighbours' text
-		text = text[len(g.Hashes):]
+		g.Fill(slices.Clone(text[:len(g.Hashes)]), parents[:len(g.Hashes)]) // a kept segment must not hold its neighbours' text
+		text, parents = text[len(g.Hashes):], parents[len(g.Hashes):]
 	}
 	return nil
 }
 
-// commitText reads the text of the commits hashes names, in their order. A
-// hash git lacks fails it with git's error. Short hashes have abbrev digits,
-// the length the log's stream gave.
-func commitText(ctx context.Context, wt *session.Worktree, hashes []string, abbrev int) ([]session.CommitText, error) {
+// commitText reads the text and parents of the commits hashes names, in
+// their order. A hash git lacks fails it with git's error. Short hashes have
+// abbrev digits, the length the log's stream gave.
+func commitText(ctx context.Context, wt *session.Worktree, hashes []string, abbrev int) ([]session.CommitText, [][]string, error) {
 	text := make([]session.CommitText, 0, len(hashes))
+	parents := make([][]string, 0, len(hashes))
 	_, err := wt.Runner.Stream(ctx, git.Call{
 		Dir: wt.Path, ReadOnly: true, Background: true, Stdin: []byte(strings.Join(hashes, "\n") + "\n"),
 		Args: []string{"log", "--no-walk=unsorted", "--stdin", "--abbrev=" + strconv.Itoa(abbrev), "--format=" + textFormat},
 	}, func(record []byte) error {
-		c, _, err := parseLogRecord(record)
+		c, ps, err := parseLogRecord(record)
 		if err != nil {
 			return err
 		}
@@ -110,15 +111,16 @@ func commitText(ctx context.Context, wt *session.Worktree, hashes []string, abbr
 			return core.Errorf(core.Internal, "git log read %s out of order", c.SHA)
 		}
 		text = append(text, session.CommitText{ShortSHA: c.ShortSHA, Author: c.Author, Subject: c.Subject, AuthorAt: c.AuthorAt})
+		parents = append(parents, ps)
 		return nil
 	})
 	if err != nil {
-		return nil, core.ErrorOf(err)
+		return nil, nil, core.ErrorOf(err)
 	}
 	if len(text) != len(hashes) {
-		return nil, core.Errorf(core.Internal, "git log read %d commits, want %d", len(text), len(hashes))
+		return nil, nil, core.Errorf(core.Internal, "git log read %d commits, want %d", len(text), len(hashes))
 	}
-	return text, nil
+	return text, parents, nil
 }
 
 // headFor puts the HEAD label on path's own HEAD commit, before its refs,
@@ -196,7 +198,7 @@ func (c *Core) streamLog(ctx context.Context, wt *session.Worktree, gen int) {
 	repo := wt.Repo
 	progress := func(loaded int, done bool) { c.emitLogProgress(repo.Key, gen, loaded, done, nil) }
 	loaded, logErr := streamCommits(ctx, wt, core.LogFilter{}, true,
-		func(commit core.LogCommit, g graph.Row, cuts []graph.Cut) { repo.LogAppend(gen, commit, g, cuts) }, progress)
+		func(commit core.LogCommit, parents []string) { repo.LogAppend(gen, commit, parents) }, progress)
 
 	var tips map[string]string
 	if logErr == nil {
@@ -211,19 +213,16 @@ func (c *Core) streamLog(ctx context.Context, wt *session.Worktree, gen int) {
 }
 
 // streamCommits runs filter's git log call, parses every record into a
-// LogCommit and its graph row (the zero Row if filter is flat), and hands
-// each to appendRow with the lines cut at it; progress fires for the first row and then every
-// progressInterval, never with done.
+// LogCommit and its parents, and hands each to appendRow; progress fires for
+// the first row and then every progressInterval, never with done.
 func streamCommits(ctx context.Context, wt *session.Worktree, filter core.LogFilter, background bool,
-	appendRow func(core.LogCommit, graph.Row, []graph.Cut), progress func(loaded int, done bool),
+	appendRow func(core.LogCommit, []string), progress func(loaded int, done bool),
 ) (loaded int, err *core.Error) {
 	checkedOut, ckErr := worktreeCheckouts(ctx, wt.Runner, wt.Path, background)
 	if ckErr != nil {
 		return 0, core.ErrorOf(ckErr)
 	}
 
-	flat := filter.Flat()
-	layout := graph.NewLayout()
 	var lastEmit time.Time
 	_, runErr := wt.Runner.Stream(ctx, git.Call{
 		Dir: wt.Path, ReadOnly: true, Background: background, Timeout: logTimeout, Args: LogArgs(filter),
@@ -233,13 +232,7 @@ func streamCommits(ctx context.Context, wt *session.Worktree, filter core.LogFil
 			return err
 		}
 		commit.CheckedOutIn = checkedOut[commit.SHA]
-		var row graph.Row
-		var cuts []graph.Cut
-		if !flat {
-			row = layout.Next(graph.Commit{SHA: string(commit.SHA), Parents: parents, BranchTip: isBranchTip(commit)})
-			cuts = layout.Cuts()
-		}
-		appendRow(commit, row, cuts)
+		appendRow(commit, parents)
 		loaded++
 		if loaded == 1 || time.Since(lastEmit) >= progressInterval {
 			progress(loaded, false)
@@ -251,10 +244,6 @@ func streamCommits(ctx context.Context, wt *session.Worktree, filter core.LogFil
 		return loaded, core.ErrorOf(runErr)
 	}
 	return loaded, nil
-}
-
-func isBranchTip(commit core.LogCommit) bool {
-	return slices.ContainsFunc(commit.Refs, func(r core.RefLabel) bool { return r.Kind == core.BranchRef })
 }
 
 // writeCommitGraphIfLarge writes git's commit-graph file when a load reaches

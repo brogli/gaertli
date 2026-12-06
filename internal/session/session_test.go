@@ -387,9 +387,8 @@ func TestLogSnapshotReturnsEachCommitAsAppended(t *testing.T) {
 	}
 	r := &Repo{}
 	gen, _ := r.LogBeginLoad()
-	layout := graph.NewLayout()
-	r.LogAppend(gen, want[0], layout.Next(graph.Commit{SHA: string(tip), Parents: []string{string(sha256)}}), nil)
-	r.LogAppend(gen, want[1], layout.Next(graph.Commit{SHA: string(sha256)}), nil)
+	r.LogAppend(gen, want[0], []string{string(sha256)})
+	r.LogAppend(gen, want[1], nil)
 
 	if got := snapshot(t, r, 0, 2).Rows; !reflect.DeepEqual(got, want) {
 		t.Errorf("rows = %+v,\nwant %+v", got, want)
@@ -404,7 +403,7 @@ func TestLogLongerThanOneChunkReadsBackInOrder(t *testing.T) {
 	gen, _ := r.LogBeginLoad()
 	const n = chunkRows*2 + 1
 	for i := range n {
-		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(fmt.Sprintf("%040x", i)), Subject: strconv.Itoa(i)}, graph.Row{}, nil)
+		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(fmt.Sprintf("%040x", i)), Subject: strconv.Itoa(i)}, nil)
 	}
 
 	view := snapshot(t, r, chunkRows-1, chunkRows+1)
@@ -433,9 +432,8 @@ func TestLogGraphRowsReadBackAsLaidOut(t *testing.T) {
 	layout := graph.NewLayout()
 	var want []core.GraphRow
 	for _, c := range history {
-		row := layout.Next(c)
-		want = append(want, graphRow(row, nil))
-		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(c.SHA)}, row, nil)
+		want = append(want, graphRow(layout.Next(c), nil))
+		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(c.SHA)}, c.Parents)
 	}
 
 	for i, row := range snapshot(t, r, 0, len(history)).Rows {
@@ -468,11 +466,7 @@ func TestCutLineArrowsNameTheCommitAtTheirOtherEnd(t *testing.T) {
 	root := sha(tips)
 	r := &Repo{}
 	gen, _ := r.LogBeginLoad()
-	layout := graph.NewLayout()
-	add := func(c string, parents ...string) {
-		row := layout.Next(graph.Commit{SHA: c, Parents: parents})
-		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(c)}, row, layout.Cuts())
-	}
+	add := func(c string, parents ...string) { r.LogAppend(gen, core.LogCommit{SHA: core.SHA(c)}, parents) }
 	for i := range tips {
 		add(sha(i), root)
 	}
@@ -508,9 +502,9 @@ var (
 
 // appendCommits appends a graphless commit per sha through add, a
 // Repo.LogAppend or Worktree.FilterAppend.
-func appendCommits(add func(int, core.LogCommit, graph.Row, []graph.Cut), gen int, shas ...core.SHA) {
+func appendCommits(add func(int, core.LogCommit, []string), gen int, shas ...core.SHA) {
 	for _, sha := range shas {
-		add(gen, core.LogCommit{SHA: sha}, graph.Row{}, nil)
+		add(gen, core.LogCommit{SHA: sha}, nil)
 	}
 }
 
@@ -527,7 +521,7 @@ func snapshot(t *testing.T, r *Repo, from, to int) LogView {
 // appendNumbered appends n commits, commit i's subject i.
 func appendNumbered(r *Repo, gen, n int) {
 	for i := range n {
-		r.LogAppend(gen, core.LogCommit{SHA: numberedSHA(i), Subject: strconv.Itoa(i)}, graph.Row{}, nil)
+		r.LogAppend(gen, core.LogCommit{SHA: numberedSHA(i), Subject: strconv.Itoa(i)}, nil)
 	}
 }
 
@@ -541,7 +535,7 @@ func fillRead(gaps []TextGap) (read [][]string) {
 		for i, h := range g.Hashes {
 			text[i] = CommitText{Subject: "read " + h}
 		}
-		g.Fill(text)
+		g.Fill(text, make([][]string, len(g.Hashes))) // roots, as appendNumbered adds them
 		read = append(read, g.Hashes)
 	}
 	return read
@@ -592,7 +586,7 @@ func TestLogTextReadDuringAReloadStaysWithItsGeneration(t *testing.T) {
 	if view.Generation != gen || view.Loaded != n+1 || len(view.Rows) != 1 || view.Rows[0].SHA != numberedSHA(n-1) || view.Rows[0].Subject != "read "+string(numberedSHA(n-1)) {
 		t.Errorf("view = gen %d, %d loaded, rows %+v; want gen %d, %d loaded, row %d read back", view.Generation, view.Loaded, view.Rows, gen, n+1, n-1)
 	}
-	if len(r.log.texts) != 0 {
-		t.Errorf("the new generation keeps %d segments of text, want none", len(r.log.texts))
+	if len(r.log.segments) != 0 {
+		t.Errorf("the new generation keeps %d segments of text, want none", len(r.log.segments))
 	}
 }
