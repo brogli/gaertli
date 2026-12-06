@@ -1,4 +1,4 @@
-// Requirements: FR-LOG-01, FR-LOG-05, FR-LOG-08, FR-LOG-09, FR-LOG-24, FR-REPO-04
+// Requirements: FR-LOG-01, FR-LOG-05, FR-LOG-08, FR-LOG-09, FR-LOG-24, FR-REPO-04, QA-PERF-07
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -20,7 +20,7 @@ vi.mock('../../../bindings/github.com/brogli/gaertli/internal/app', () => ({ Fac
 vi.mock('@wailsio/runtime', () => import('@/testing/runtime'))
 import { Events, emit } from '@/testing/runtime'
 
-import { useLogStore } from '../log'
+import { DETAILS_CACHE_SIZE, ROW_CACHE_SIZE, useLogStore } from '../log'
 import { commitRow } from '@/testing/fixtures/log-rows'
 import {
   ChangeScope,
@@ -72,6 +72,51 @@ describe('log store', () => {
     await Promise.all([first, second])
 
     expect(Facade.LogRows).toHaveBeenCalledTimes(1)
+  })
+
+  it('caches the rows LogRows returned as they are, not wrapped in reactive proxies', async () => {
+    const log = useLogStore()
+    await log.load('/repo')
+    const row = rowFixture('a')
+    Facade.LogRows.mockResolvedValueOnce(rowsResult([row]))
+
+    await log.rows(0, 1)
+
+    expect(log.rowCache.get(0)).toBe(row)
+  })
+
+  it('keeps only the most recently fetched rows: an evicted window is fetched again', async () => {
+    const log = useLogStore()
+    await log.load('/repo')
+    Facade.LogRows.mockImplementation((_wt: string, from: number, to: number) =>
+      Promise.resolve(
+        rowsResult(Array.from({ length: to - from }, (_, i) => rowFixture(`r${from + i}`))),
+      ),
+    )
+
+    await log.rows(0, 10)
+    await log.rows(10, ROW_CACHE_SIZE + 10)
+    expect(log.rowCache.size).toBe(ROW_CACHE_SIZE)
+    expect(log.rowCache.has(0)).toBe(false)
+
+    await log.rows(0, 10)
+    expect(Facade.LogRows).toHaveBeenCalledTimes(3)
+  })
+
+  it("keeps only the most recently loaded commits' details: an evicted one is loaded again", async () => {
+    const log = useLogStore()
+    await log.load('/repo')
+    Facade.CommitDetails.mockReset().mockImplementation((_wt: string, sha: string) =>
+      Promise.resolve({ sha }),
+    )
+
+    for (let i = 0; i <= DETAILS_CACHE_SIZE; i++) await log.select(rowFixture(`c${i}`))
+    await log.select(rowFixture('c1'))
+    expect(Facade.CommitDetails).toHaveBeenCalledTimes(DETAILS_CACHE_SIZE + 1)
+
+    await log.select(rowFixture('c0'))
+    expect(Facade.CommitDetails).toHaveBeenCalledTimes(DETAILS_CACHE_SIZE + 2)
+    expect(log.details).toEqual({ sha: 'c0' })
   })
 
   it("a failed load's error shows for its own view until a newer progress", async () => {

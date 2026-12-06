@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, shallowReactive } from 'vue'
 import { watchDebounced } from '@vueuse/core'
 import { Facade } from '../../bindings/github.com/brogli/gaertli/internal/app'
 import {
@@ -18,8 +18,26 @@ type RowView = {
   pending: Map<string, Promise<LogCommit[]>>
 }
 
+// The row cache holds the rows last fetched, a few screens' worth around what
+// the list shows; an evicted window is fetched again when shown. The details
+// cache holds the commits last selected. Rows never change within a
+// generation, so the row cache is shallow: rows are kept as LogRows returned
+// them, without a reactive proxy per row and edge.
+export const ROW_CACHE_SIZE = 2000
+export const DETAILS_CACHE_SIZE = 50
+
 function newRowView(): RowView {
-  return { cache: reactive(new Map<number, LogCommit>()), generation: 0, pending: new Map() }
+  return { cache: shallowReactive(new Map<number, LogCommit>()), generation: 0, pending: new Map() }
+}
+
+// setBounded sets key in map, then drops its oldest entries beyond max.
+function setBounded<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
+  map.delete(key)
+  map.set(key, value)
+  for (const oldest of map.keys()) {
+    if (map.size <= max) return
+    map.delete(oldest)
+  }
 }
 
 function resetView(view: RowView, generation = 0): void {
@@ -228,7 +246,7 @@ export const useLogStore = defineStore('log', () => {
     if (result.generation < view.generation) return fetched // from before the view restarted
     if (result.generation > view.generation) resetView(view, result.generation)
     fetched.forEach((row, i) => {
-      view.cache.set(from + i, row)
+      setBounded(view.cache, from + i, row, ROW_CACHE_SIZE)
       authors.add(row.author)
     })
     return fetched
@@ -243,7 +261,7 @@ export const useLogStore = defineStore('log', () => {
       return
     }
     const result = await Facade.CommitDetails(wt, row.sha)
-    detailsCache.set(row.sha, result)
+    setBounded(detailsCache, row.sha, result, DETAILS_CACHE_SIZE)
     if (selectedRow.value?.sha === row.sha) details.value = result
   }
 
