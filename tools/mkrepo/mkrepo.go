@@ -49,6 +49,9 @@ var runner = git.Runner{}
 // runs); otherwise wipes dir and cfg.Worktrees sibling directories and
 // rebuilds it via git fast-import.
 func Build(ctx context.Context, dir string, cfg Config) error {
+	if cfg.FeatureBranches > 0 && cfg.MergeEvery <= 0 {
+		return fmt.Errorf("mkrepo: %d feature branches need MergeEvery > 0", cfg.FeatureBranches)
+	}
 	fp := cfg.Fingerprint()
 	if current, err := os.ReadFile(filepath.Join(dir, fingerprintFile)); err == nil && string(current) == fp {
 		return nil
@@ -150,12 +153,12 @@ func featureBranchName(n int) string { return fmt.Sprintf("feature-%d", n) }
 
 // stream writes cfg's deterministic git fast-import stream to w, one commit
 // per step. Every cfg.MergeEvery steps the longest-open feature branch is
-// merged into "main"; otherwise steps alternate between "main" and the
-// feature branches in rotation. A feature branch starts off main's tip with
-// its first commit, and again with its first commit after each merge, so
-// cfg.FeatureBranches branches stay open side by side across the history,
-// as in a project with many long-lived topics. cfg.Seed picks the steps
-// that tag main's tip.
+// merged into "main", once it has a commit of its own since its last merge;
+// otherwise steps alternate between "main" and the feature branches in
+// rotation. A feature branch starts off main's tip with its first commit,
+// and again with its first commit after each merge, so cfg.FeatureBranches
+// branches stay open side by side across the history, as in a project with
+// many long-lived topics. cfg.Seed picks the steps that tag main's tip.
 func stream(w io.Writer, cfg Config) {
 	rng := rand.New(rand.NewPCG(uint64(cfg.Seed), uint64(cfg.Seed>>32)+1))
 	fi := &fastImport{w: w}

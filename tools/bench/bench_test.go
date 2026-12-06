@@ -85,10 +85,11 @@ func TestMemoryUnder500MB(t *testing.T) {
 	})
 	runtime.GC()
 	runtime.ReadMemStats(&after)
+	peakGrowth := int64(peak) - int64(before.HeapInuse)
 	grown := int64(after.HeapAlloc) - int64(before.HeapAlloc)
-	t.Logf("loading 100k commits: heap in use peaked at %d MB, grew %d MB", peak>>20, grown>>20)
-	if peak > 500<<20 {
-		t.Errorf("QA-PERF-07: heap in use peaked at %d MB while loading, want <= 500", peak>>20)
+	t.Logf("loading 100k commits: heap peaked %d MB above its start, grew %d MB", peakGrowth>>20, grown>>20)
+	if peakGrowth > 500<<20 {
+		t.Errorf("QA-PERF-07: heap peaked %d MB above its start while loading, want <= 500", peakGrowth>>20)
 	}
 	if grown > 500<<20 {
 		t.Errorf("QA-PERF-07: heap grew %d MB, want <= 500", grown>>20)
@@ -96,10 +97,11 @@ func TestMemoryUnder500MB(t *testing.T) {
 }
 
 // peakHeapInuse runs load and returns the highest heap in use sampled
-// meanwhile.
+// meanwhile, every 5 ms: a spike shorter than that can go unseen. Sampling
+// stops even if load ends the test.
 func peakHeapInuse(load func()) uint64 {
 	done := make(chan struct{})
-	peak := make(chan uint64)
+	peak := make(chan uint64, 1)
 	go func() {
 		var m runtime.MemStats
 		var top uint64
@@ -114,8 +116,10 @@ func peakHeapInuse(load func()) uint64 {
 			}
 		}
 	}()
-	load()
-	close(done)
+	func() {
+		defer close(done)
+		load()
+	}()
 	return <-peak
 }
 

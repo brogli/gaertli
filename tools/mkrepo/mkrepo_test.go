@@ -91,7 +91,8 @@ func TestBuildKeepsEveryFeatureBranchOpenAcrossTheGraph(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got, want := meanOpenLines(t, dir), 0.9*float64(cfg.FeatureBranches); got < want {
+	// main's own line plus one per feature branch
+	if got, want := meanOpenLines(t, dir), 0.9*float64(cfg.FeatureBranches+1); got < want {
 		t.Errorf("mean lines open per log row = %.1f, want >= %.1f", got, want)
 	}
 }
@@ -168,5 +169,12 @@ func TestBuildLeavesTheRepoNamedByAnInheritedGitDirAlone(t *testing.T) {
 
 	if got := gittest.Out(t, outside, "for-each-ref"); got != "" {
 		t.Errorf("outside repo gained refs:\n%s", got)
+	}
+}
+
+func TestBuildRefusesFeatureBranchesWithoutMergeEvery(t *testing.T) {
+	err := Build(t.Context(), filepath.Join(t.TempDir(), "repo"), Config{Commits: 100, FeatureBranches: 2})
+	if err == nil {
+		t.Error("Build with feature branches and MergeEvery 0 = nil error, want one")
 	}
 }
