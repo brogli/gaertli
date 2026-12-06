@@ -1,4 +1,4 @@
-// Requirements: FR-LOG-02, FR-LOG-22
+// Requirements: FR-LOG-02, FR-LOG-22, FR-LOG-32
 
 package graph
 
@@ -106,22 +106,163 @@ func TestOctopusMergeDrawsALineToEveryParent(t *testing.T) {
 	}
 }
 
-// On a random history, the lanes leaving a row at its bottom (through, out)
-// are exactly the lanes entering the next row at its top (through, in),
-// each in the same colour.
+// On a random history wider than laneCap, the lanes leaving a row at its
+// bottom (through, out) are exactly the lanes entering the next row at its
+// top (through, in, down), each in the same colour. Every arrow belongs to
+// a cut line, and a commit that cut lines head for has exactly one up
+// arrow, on a lane free at its row's top.
 func TestLinesMeetAtRowBoundaries(t *testing.T) {
 	l := NewLayout()
 	var above map[uint8]int32
-	for i, c := range randomHistory(300) {
+	cuts := map[int32]bool{}
+	cutToward := map[string]bool{}
+	downs := 0
+	for i, c := range randomHistory(1000, 100) {
 		row := l.Next(c)
+		ups := 0
+		for _, e := range row.Ends {
+			if e.Kind == Up {
+				ups++
+			}
+		}
+		if want := cutToward[c.SHA]; ups != map[bool]int{true: 1}[want] {
+			t.Fatalf("row %d (%s) has %d up arrows; cut lines head for it: %v", i, c.SHA, ups, want)
+		}
+		delete(cutToward, c.SHA)
+		for _, cut := range l.Cuts() {
+			cuts[cut.Colour] = true
+			cutToward[cut.Parent] = true
+		}
 		top, bottom := rowEnds(row)
 		if i > 0 && !maps.Equal(above, top) {
 			t.Fatalf("row %d (%s) top lanes %v, want the row above's bottom lanes %v", i, c.SHA, top, above)
+		}
+		for _, e := range row.Ends {
+			if e.Kind == Up {
+				if _, taken := above[e.Lane]; taken {
+					t.Fatalf("row %d (%s) up arrow on lane %d, which a line above still holds", i, c.SHA, e.Lane)
+				}
+			}
+			if (e.Kind == Up || e.Kind == Down) && !cuts[e.Colour] {
+				t.Fatalf("row %d (%s) arrow %+v belongs to no cut line", i, c.SHA, e)
+			}
+			if e.Kind == Down {
+				downs++
+			}
 		}
 		above = bottom
 	}
 	if len(above) != 0 {
 		t.Errorf("lanes left open below the last row: %v", above)
+	}
+	if downs == 0 {
+		t.Error("no line was cut")
+	}
+}
+
+// X's line to P passes 200 commits of one other chain: two lanes, no arrow.
+func TestNarrowHistoryDrawsNoArrowsHoweverLongItsLines(t *testing.T) {
+	l := NewLayout()
+	commits := []Commit{{SHA: "X", Parents: []string{"P"}}}
+	for i := range 200 {
+		commits = append(commits, Commit{SHA: "a" + strconv.Itoa(i), Parents: []string{"a" + strconv.Itoa(i+1)}})
+	}
+	commits = append(commits, Commit{SHA: "P"})
+	for _, c := range commits {
+		row := l.Next(c)
+		if slices.ContainsFunc(row.Ends, func(e Edge) bool { return e.Kind == Up || e.Kind == Down }) {
+			t.Fatalf("%s has an arrow: %+v", c.SHA, row.Ends)
+		}
+	}
+}
+
+// Tips b0, b1, … each start a line to R. Once their lines would leave fewer
+// than spareLanes lanes free, the longest-running line ends in a down arrow;
+// the lines cut toward R enter it through one shared up arrow.
+func TestLongestRunningLineIsCutWhenLanesRunOut(t *testing.T) {
+	l := NewLayout()
+	limit := laneCap - spareLanes
+	var first, second Row
+	for i := range limit + 2 {
+		row := l.Next(Commit{SHA: "b" + strconv.Itoa(i), Parents: []string{"R"}})
+		switch i {
+		case 0:
+			first = row
+		case 1:
+			second = row
+		}
+		hasDown := slices.ContainsFunc(row.Ends, func(e Edge) bool { return e.Kind == Down })
+		if i < limit && hasDown {
+			t.Fatalf("b%d: a line cut with lanes still free: %+v", i, row.Ends)
+		}
+		if i == limit {
+			down := Edge{Lane: first.Lane, Kind: Down, Colour: first.Colour}
+			if !slices.Contains(row.Ends, down) || !slices.Equal(l.Cuts(), []Cut{{Colour: first.Colour, ChildRow: 0, Parent: "R"}}) {
+				t.Errorf("b%d: edges %+v, cuts %+v; want b0's line cut by %+v", i, row.Ends, l.Cuts(), down)
+			}
+		}
+	}
+
+	root := l.Next(Commit{SHA: "R"})
+	var ups []Edge
+	for _, e := range root.Ends {
+		if e.Kind == Up {
+			ups = append(ups, e)
+		}
+	}
+	if len(ups) != 1 || ups[0].Colour != second.Colour || root.Overflow != 0 {
+		t.Errorf("R up arrows %+v, Overflow %d; want one shared up arrow in b1's colour %d, the nearer cut line's, and no +k",
+			ups, root.Overflow, second.Colour)
+	}
+}
+
+// cutFirstLine streams tips b0 … b30, each with a line to its own parent
+// p0 … p30, until the layout cuts b0's line to p0.
+func cutFirstLine(t *testing.T, l *Layout) {
+	t.Helper()
+	for i := range laneCap - spareLanes + 1 {
+		l.Next(Commit{SHA: "b" + strconv.Itoa(i), Parents: []string{"p" + strconv.Itoa(i)}})
+	}
+	if len(l.Cuts()) != 1 || l.Cuts()[0].Parent != "p0" {
+		t.Fatalf("cuts = %+v, want b0's line to p0", l.Cuts())
+	}
+}
+
+// upArrow returns row's up arrow.
+func upArrow(t *testing.T, row Row) Edge {
+	t.Helper()
+	i := slices.IndexFunc(row.Ends, func(e Edge) bool { return e.Kind == Up })
+	if i < 0 {
+		t.Fatalf("edges %+v, want an up arrow", row.Ends)
+	}
+	return row.Ends[i]
+}
+
+// p0, which only b0's cut line heads for, opens its own lane: the up arrow
+// takes another free lane, leaving the dot's clear.
+func TestUpArrowKeepsOutOfTheCommitsOwnLaneWhileAnotherIsFree(t *testing.T) {
+	l := NewLayout()
+	cutFirstLine(t, l)
+
+	p0 := l.Next(Commit{SHA: "p0", Parents: []string{"q"}})
+
+	if up := upArrow(t, p0); up.Lane == p0.Lane {
+		t.Errorf("up arrow %+v in p0's own lane %d, want another free lane", up, p0.Lane)
+	}
+}
+
+// p0 gets b0's cut line and x's whole line, and merges r: the up arrow
+// takes no lane the merge's line to r starts in.
+func TestUpArrowKeepsOutOfALaneAMergeLineStartsIn(t *testing.T) {
+	l := NewLayout()
+	cutFirstLine(t, l)
+	l.Next(Commit{SHA: "x", Parents: []string{"p0"}})
+
+	p0 := l.Next(Commit{SHA: "p0", Parents: []string{"q", "r"}})
+
+	up := upArrow(t, p0)
+	if slices.ContainsFunc(p0.Ends, func(e Edge) bool { return e.Kind == Out && e.Lane == up.Lane }) {
+		t.Errorf("up arrow %+v shares its lane with a line out of p0: %+v", up, p0.Ends)
 	}
 }
 
@@ -140,30 +281,33 @@ func TestFreedLaneIsReusedBelowTheFork(t *testing.T) {
 	}
 }
 
-// 40 branches share one root, past the 32-lane cap. The 8 tips past the cap draw only their dot.
-func TestWideForkOverflowsPastCap(t *testing.T) {
+// O merges 40 parents, more lines than lanes: the lines past the cap are
+// hidden and counted as "+k" on O's row only, and each enters its parent
+// by an up arrow.
+func TestOctopusPastTheCapCountsItsHiddenLinesOnItsOwnRow(t *testing.T) {
 	l := NewLayout()
-
-	const branches = 40
-	for i := range branches {
-		row := l.Next(Commit{SHA: "b" + strconv.Itoa(i), Parents: []string{"R"}})
-		if row.Lane >= laneCap {
-			t.Errorf("b%d Lane = %d, want < %d", i, row.Lane, laneCap)
-		}
-		if i >= laneCap && slices.ContainsFunc(row.Edges(), func(e Edge) bool { return e.Kind != Through }) {
-			t.Errorf("b%d past the cap has lines into or out of its dot: %+v", i, row.Edges())
-		}
+	const parents = 40
+	var ps []string
+	for i := range parents {
+		ps = append(ps, "p"+strconv.Itoa(i))
 	}
-	root := l.Next(Commit{SHA: "R"})
-	if root.Overflow != branches-laneCap {
-		t.Errorf("root Overflow = %d, want %d", root.Overflow, branches-laneCap)
+
+	o := l.Next(Commit{SHA: "O", Parents: ps})
+	next := l.Next(Commit{SHA: ps[0]})
+	last := l.Next(Commit{SHA: ps[parents-1]})
+
+	if o.Overflow != parents-laneCap || next.Overflow != 0 {
+		t.Errorf("Overflow O %d, next row %d; want %d, 0", o.Overflow, next.Overflow, parents-laneCap)
+	}
+	if !slices.ContainsFunc(last.Ends, func(e Edge) bool { return e.Kind == Up }) || last.Overflow != 0 {
+		t.Errorf("last parent's edges = %+v, Overflow %d; want an up arrow from O's hidden line, no +k", last.Ends, last.Overflow)
 	}
 }
 
 // randomHistory returns n commits, newest first, each with 0 to 3 parents
-// among the eight commits before it: branch tips, forks, merges and roots
+// among the reach commits before it: branch tips, forks, merges and roots
 // in one topologically ordered stream.
-func randomHistory(n int) []Commit {
+func randomHistory(n, reach int) []Commit {
 	rng := rand.New(rand.NewPCG(1, 2))
 	commits := make([]Commit, n) // oldest first
 	for i := range commits {
@@ -172,7 +316,7 @@ func randomHistory(n int) []Commit {
 			if i == 0 {
 				break
 			}
-			p := strconv.Itoa(i - 1 - rng.IntN(min(i, 8)))
+			p := strconv.Itoa(i - 1 - rng.IntN(min(i, reach)))
 			if !slices.Contains(c.Parents, p) {
 				c.Parents = append(c.Parents, p)
 			}
@@ -184,14 +328,14 @@ func randomHistory(n int) []Commit {
 }
 
 // rowEnds maps the lanes a row's lines cross its top and bottom edges on
-// to their colours.
+// to their colours. An up arrow starts inside its row.
 func rowEnds(row Row) (top, bottom map[uint8]int32) {
 	top, bottom = map[uint8]int32{}, map[uint8]int32{}
 	for _, e := range row.Edges() {
-		if e.Kind != Out {
+		if e.Kind == In || e.Kind == Through || e.Kind == Down {
 			top[e.Lane] = e.Colour
 		}
-		if e.Kind != In {
+		if e.Kind == Out || e.Kind == Through {
 			bottom[e.Lane] = e.Colour
 		}
 	}

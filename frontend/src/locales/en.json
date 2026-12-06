@@ -325,6 +325,9 @@
   },
   "logView": {
     "checkedOutIn": "Checked out in {path}",
+    "jumpToOtherEnd": "Go to the other end of this line",
+    "notLoadedYet": "That commit has not loaded yet. Try again once the log has loaded.",
+    "cutLinesComeIn": "{n} line comes in from far above: go to the commit it leaves | {n} lines come in from far above: go to the nearest commit they leave",
     "menu": {
       "copyHash": "Copy hash",
       "copySubject": "Copy subject",

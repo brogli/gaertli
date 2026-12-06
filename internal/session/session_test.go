@@ -1,4 +1,4 @@
-// Requirements: FR-LOG-05, FR-REPO-04, FR-REPO-05, QA-PERF-06
+// Requirements: FR-LOG-05, FR-LOG-32, FR-REPO-04, FR-REPO-05, QA-PERF-06
 
 package session
 
@@ -388,14 +388,14 @@ func TestLogSnapshotReturnsEachCommitAsAppended(t *testing.T) {
 	r := &Repo{}
 	gen, _ := r.LogBeginLoad()
 	layout := graph.NewLayout()
-	r.LogAppend(gen, want[0], layout.Next(graph.Commit{SHA: string(shaA), Parents: []string{string(sha256)}}))
-	r.LogAppend(gen, want[1], layout.Next(graph.Commit{SHA: string(sha256)}))
+	r.LogAppend(gen, want[0], layout.Next(graph.Commit{SHA: string(shaA), Parents: []string{string(sha256)}}), nil)
+	r.LogAppend(gen, want[1], layout.Next(graph.Commit{SHA: string(sha256)}), nil)
 
 	if got := r.LogSnapshot(0, 2).Rows; !reflect.DeepEqual(got, want) {
 		t.Errorf("rows = %+v,\nwant %+v", got, want)
 	}
-	if index, found := r.LogIndexOf(sha256); index != 1 || !found {
-		t.Errorf("LogIndexOf(sha256) = %d, %v; want 1, true", index, found)
+	if indices, _ := r.LogIndicesOf(map[core.SHA]bool{sha256: true}); !slices.Equal(indices, []int{1}) {
+		t.Errorf("LogIndicesOf(sha256) = %v, want [1]", indices)
 	}
 }
 
@@ -404,29 +404,69 @@ func TestLogLongerThanOneChunkReadsBackInOrder(t *testing.T) {
 	gen, _ := r.LogBeginLoad()
 	const n = chunkRows*2 + 1
 	for i := range n {
-		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(fmt.Sprintf("%040x", i)), Subject: strconv.Itoa(i)}, graph.Row{})
+		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(fmt.Sprintf("%040x", i)), Subject: strconv.Itoa(i)}, graph.Row{}, nil)
 	}
 
 	view := r.LogSnapshot(chunkRows-1, chunkRows+1)
 	if view.Loaded != n || len(view.Rows) != 2 || view.Rows[0].Subject != strconv.Itoa(chunkRows-1) || view.Rows[1].Subject != strconv.Itoa(chunkRows) {
 		t.Errorf("rows across the chunk boundary = %+v (loaded %d), want subjects %d, %d of %d", view.Rows, view.Loaded, chunkRows-1, chunkRows, n)
 	}
-	if index, found := r.LogIndexOf(core.SHA(fmt.Sprintf("%040x", n-1))); index != n-1 || !found {
-		t.Errorf("LogIndexOf(last) = %d, %v; want %d, true", index, found, n-1)
+	if indices, _ := r.LogIndicesOf(map[core.SHA]bool{core.SHA(fmt.Sprintf("%040x", n-1)): true}); !slices.Equal(indices, []int{n - 1}) {
+		t.Errorf("LogIndicesOf(last) = %v, want [%d]", indices, n-1)
 	}
 }
 
 // A SHA-256 hash ending in 12 zero bytes holds a SHA-1 hash's 20 bytes.
-func TestLogIndexOfMatchesOnlyTheWholeHash(t *testing.T) {
+func TestLogIndicesOfMatchesOnlyTheWholeHash(t *testing.T) {
 	sha256 := core.SHA(strings.Repeat("a", 40) + strings.Repeat("0", 24))
 	r := &Repo{}
 	gen, _ := r.LogBeginLoad()
 	appendCommits(r.LogAppend, gen, sha256)
 
 	for _, sha := range []core.SHA{shaA, "", "aa"} {
-		if index, found := r.LogIndexOf(sha); found {
-			t.Errorf("LogIndexOf(%q) = %d, true; want not found", sha, index)
+		if indices, _ := r.LogIndicesOf(map[core.SHA]bool{sha: true}); len(indices) > 0 {
+			t.Errorf("LogIndicesOf(%q) = %v, want none", sha, indices)
 		}
+	}
+}
+
+// More tips than lanes each start a line to one root: a cut line's down
+// arrow names the root; the root's one shared up arrow counts the cut lines
+// and names the nearest tip they left.
+func TestCutLineArrowsNameTheCommitAtTheirOtherEnd(t *testing.T) {
+	const tips = 40
+	sha := func(i int) string { return fmt.Sprintf("%040x", i+1) }
+	root := sha(tips)
+	r := &Repo{}
+	gen, _ := r.LogBeginLoad()
+	layout := graph.NewLayout()
+	add := func(c string, parents ...string) {
+		row := layout.Next(graph.Commit{SHA: c, Parents: parents})
+		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(c)}, row, layout.Cuts())
+	}
+	for i := range tips {
+		add(sha(i), root)
+	}
+	add(root)
+
+	var downs []core.SHA
+	var ups []core.GraphEdge
+	for _, row := range r.LogSnapshot(0, tips+1).Rows {
+		for _, e := range row.Graph.Edges {
+			switch e.Kind {
+			case core.DownEdge:
+				downs = append(downs, e.Target)
+			case core.UpEdge:
+				ups = append(ups, e)
+			}
+		}
+	}
+	if len(downs) == 0 || slices.ContainsFunc(downs, func(s core.SHA) bool { return s != core.SHA(root) }) {
+		t.Errorf("down arrow targets = %v, want the root %s", downs, root)
+	}
+	// The tips' lines are cut oldest first: the nearest tip cut is the last.
+	if want := core.SHA(sha(len(downs) - 1)); len(ups) != 1 || ups[0].Target != want || ups[0].Lines != len(downs) {
+		t.Errorf("up arrows = %+v, want one naming %s for %d lines", ups, want, len(downs))
 	}
 }
 
@@ -439,8 +479,8 @@ var (
 
 // appendCommits appends a graphless commit per sha through add, a
 // Repo.LogAppend or Worktree.FilterAppend.
-func appendCommits(add func(int, core.LogCommit, graph.Row), gen int, shas ...core.SHA) {
+func appendCommits(add func(int, core.LogCommit, graph.Row, []graph.Cut), gen int, shas ...core.SHA) {
 	for _, sha := range shas {
-		add(gen, core.LogCommit{SHA: sha}, graph.Row{})
+		add(gen, core.LogCommit{SHA: sha}, graph.Row{}, nil)
 	}
 }

@@ -19,7 +19,8 @@ type Log interface {
 	// last finished. No-op before the first load finishes or while one runs.
 	ReloadLog(ctx context.Context, wt WorktreeID) error
 
-	// LogIndexOf finds sha's row in the loaded log, without a git call.
+	// LogIndexOf finds sha's row in the worktree's current view (its filtered
+	// view while a filter is active), without a git call.
 	// Found is false if sha is not loaded (yet).
 	LogIndexOf(ctx context.Context, wt WorktreeID, sha SHA) (LogIndexResult, error)
 
@@ -124,6 +125,8 @@ type GraphEdge struct {
 	Lane   int      `json:"lane"`
 	Kind   EdgeKind `json:"kind"`
 	Colour int      `json:"colour"`
+	Target SHA      `json:"target,omitempty"` // an arrow's: the commit at its line's other end, the nearest one for an up arrow
+	Lines  int      `json:"lines,omitempty"`  // an up arrow's: how many cut lines enter through it
 }
 
 // EdgeKind is the JSON shape of graph.EdgeKind.
@@ -131,8 +134,10 @@ type EdgeKind string
 
 const (
 	ThroughEdge EdgeKind = "through"
-	InEdge      EdgeKind = "in"  // from Lane into the commit
-	OutEdge     EdgeKind = "out" // from the commit to Lane
+	InEdge      EdgeKind = "in"   // from Lane into the commit
+	OutEdge     EdgeKind = "out"  // from the commit to Lane
+	DownEdge    EdgeKind = "down" // from Lane into an arrow: a line cut short, Target its parent
+	UpEdge      EdgeKind = "up"   // from an arrow in Lane into the commit: Lines cut lines, Target the nearest's child
 )
 
 // CommitDetails is one commit's full message, committer, parents, and

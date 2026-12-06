@@ -581,7 +581,7 @@ describe('BranchPicker', () => {
 
   it('"Show in log" jumps the log to the ref\'s commit and asks for the log view', async () => {
     const { wrapper, body } = await openPicker()
-    const jumpTo = vi.spyOn(useLogStore(), 'jumpTo').mockResolvedValue(undefined)
+    const jumpTo = vi.spyOn(useLogStore(), 'jumpTo').mockResolvedValue(true)
 
     await pickAction(body, 'v1', 'Show in log')
 

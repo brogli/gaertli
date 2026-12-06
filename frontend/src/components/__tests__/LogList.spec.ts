@@ -1,4 +1,4 @@
-// Requirements: FR-BR-01, FR-BR-02, FR-BR-08, FR-CMP-01, FR-CMP-03, FR-CMP-04, FR-CMP-05, FR-CMP-06, FR-CONF-09, FR-CP-01, FR-CP-04, FR-CP-05, FR-CP-06, FR-LOG-01, FR-LOG-02, FR-LOG-05, FR-LOG-09, FR-LOG-10, FR-LOG-11, FR-LOG-13, FR-LOG-14, FR-LOG-17, FR-LOG-18, FR-LOG-26, FR-LOG-27, FR-LOG-28, FR-RV-04, FR-UX-05, FR-UX-10, FR-UX-26, FR-UX-27, FR-WT-02
+// Requirements: FR-BR-01, FR-BR-02, FR-BR-08, FR-CMP-01, FR-CMP-03, FR-CMP-04, FR-CMP-05, FR-CMP-06, FR-CONF-09, FR-CP-01, FR-CP-04, FR-CP-05, FR-CP-06, FR-LOG-01, FR-LOG-02, FR-LOG-05, FR-LOG-09, FR-LOG-10, FR-LOG-11, FR-LOG-13, FR-LOG-14, FR-LOG-17, FR-LOG-18, FR-LOG-26, FR-LOG-27, FR-LOG-28, FR-LOG-32, FR-RV-04, FR-UX-05, FR-UX-10, FR-UX-26, FR-UX-27, FR-WT-02
 import { flushPromises, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -6,6 +6,7 @@ import { DiffKind } from '@/lib/diffTarget'
 import { wailsError } from '@/testing/errors'
 import { changedFilesFixture } from '@/testing/fixtures/changes'
 import { mountInBody } from '@/testing/mountInBody'
+import { mountNotices } from '@/testing/mountNotices'
 
 const { Facade, AppService } = vi.hoisted(() => ({
   AppService: { OpenDiff: vi.fn() },
@@ -77,6 +78,7 @@ describe('LogList', () => {
     Facade.LoadLog.mockReset().mockResolvedValue(undefined)
     Facade.LogRows.mockReset().mockResolvedValue({ rows: [], loaded: 0, done: true })
     Facade.CommitDetails.mockReset().mockResolvedValue(commitDetailsFixture())
+    Facade.LogIndexOf.mockReset().mockResolvedValue({ index: 0, found: false })
     Facade.CherryPick.mockReset().mockResolvedValue(undefined)
     Facade.Revert.mockReset().mockResolvedValue(undefined)
     Facade.Status.mockReset().mockResolvedValue(
@@ -599,6 +601,88 @@ describe('LogList', () => {
 
     expect(rowEls[0]!.classes()).toContain('compare-from')
     expect(rowEls[1]!.classes()).toContain('compare-to')
+  })
+
+  // A's row holds a cut line's down arrow naming C, two rows below.
+  async function mountWithArrow() {
+    const cut = row('A', {
+      graph: {
+        lane: 0,
+        colour: 0,
+        edges: [{ lane: 1, kind: EdgeKind.DownEdge, colour: 1, target: 'C' }],
+      },
+    })
+    const mounted = await mountWithRows([cut, 'B', 'C'])
+    Facade.LogIndexOf.mockResolvedValueOnce({ index: 2, found: true })
+    return { ...mounted, arrow: mounted.rowEls[0]!.get('[data-jump="C"]') }
+  }
+
+  // jumpedToC checks the log selected C, scrolled to it, and LogList took
+  // the scroll request.
+  function expectJumpedToC(): void {
+    const log = useLogStore()
+    expect(Facade.LogIndexOf).toHaveBeenCalledWith('/repo', 'C')
+    expect(log.selection.map((r) => r.sha)).toEqual(['C'])
+    expect(log.selectedRow?.sha).toBe('C')
+    expect(log.pendingScrollTo).toBeNull()
+  }
+
+  it("clicking an arrow selects and scrolls to the commit at its line's other end, not the clicked row", async () => {
+    const { wrapper, arrow } = await mountWithArrow()
+
+    await arrow.trigger('click')
+    await flushPromises()
+    await wrapper.vm.$nextTick()
+
+    expectJumpedToC()
+  })
+
+  it.each(['Enter', ' '])(
+    'pressing %j on an arrow jumps like a click and opens nothing',
+    async (key) => {
+      const { wrapper, arrow } = await mountWithArrow()
+
+      await arrow.trigger('keydown', { key })
+      await flushPromises()
+      await wrapper.vm.$nextTick()
+
+      expectJumpedToC()
+      expect(wrapper.emitted('open')).toBeUndefined()
+    },
+  )
+
+  it('double-clicking an arrow jumps without opening a commit', async () => {
+    const { wrapper, arrow } = await mountWithArrow()
+
+    await arrow.trigger('click')
+    await arrow.trigger('dblclick')
+    await flushPromises()
+
+    expect(wrapper.emitted('open')).toBeUndefined()
+  })
+
+  it('an arrow click ends a working-tree comparison, as a plain click does', async () => {
+    const { wrapper, arrow } = await mountWithArrow()
+    const compare = useCompareStore()
+    compare.startAgainstWorking(row('B'))
+
+    await arrow.trigger('click')
+    await flushPromises()
+    await wrapper.vm.$nextTick()
+
+    expect(compare.workingCommit).toBeNull()
+  })
+
+  it('an arrow whose commit has not loaded yet says so', async () => {
+    const notices = await mountNotices()
+    const { arrow } = await mountWithArrow()
+    Facade.LogIndexOf.mockReset().mockResolvedValue({ index: 0, found: false })
+
+    await arrow.trigger('click')
+    await flushPromises()
+
+    expect(notices.get('.p-toast').text()).toContain('not loaded yet')
+    expect(useLogStore().selectedRow).toBeNull()
   })
 
   it('ctrl-click after "Show in log" adds to the commit it selected', async () => {

@@ -122,6 +122,32 @@ func TestSearchLogCombinesWithTheActiveAuthorFilter(t *testing.T) {
 	}
 }
 
+func TestLogIndexOfAnswersInTheActiveFilteredView(t *testing.T) {
+	t.Parallel()
+	repo := gittest.New(t)
+	gittest.History(t, repo.Dir,
+		gittest.Step{Message: "ann's change", Author: "Ann", Files: map[string]string{"a.txt": "a"}},
+		gittest.Step{Message: "bob's change", Author: "Bob", Files: map[string]string{"b.txt": "b"}},
+		gittest.Step{Message: "ann again", Author: "Ann", Files: map[string]string{"c.txt": "c"}},
+	)
+	c, wt := openWorktree(t, repo.Dir)
+	if err := c.SetLogFilter(t.Context(), wt, core.LogFilter{Author: "Ann"}); err != nil {
+		t.Fatal(err)
+	}
+	res := waitForLogRows(t, c, wt)
+	if len(res.Rows) != 2 {
+		t.Fatalf("filtered Rows = %+v, want Ann's 2 commits", res.Rows)
+	}
+
+	got, err := c.LogIndexOf(t.Context(), wt, res.Rows[1].SHA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (core.LogIndexResult{Index: 1, Found: true}); got != want {
+		t.Errorf("LogIndexOf(%q) = %+v, want %+v: its row in the filtered view", res.Rows[1].Subject, got, want)
+	}
+}
+
 func TestSearchLogByHashInAFilteredViewFindsOnlyCommitsInsideIt(t *testing.T) {
 	t.Parallel()
 	repo := gittest.New(t)

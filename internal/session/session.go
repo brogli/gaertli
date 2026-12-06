@@ -183,12 +183,12 @@ func (r *Repo) LogBeginReload() (gen int, ok bool) {
 }
 
 // LogAppend adds a commit as it streams in, g its graph row (commit.Graph
-// is ignored); a no-op if gen is stale (a superseded stream still
-// draining).
-func (r *Repo) LogAppend(gen int, commit core.LogCommit, g graph.Row) {
+// is ignored) and cuts the lines cut at it; a no-op if gen is stale (a
+// superseded stream still draining).
+func (r *Repo) LogAppend(gen int, commit core.LogCommit, g graph.Row, cuts []graph.Cut) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.log.add(gen, commit, g)
+	r.log.add(gen, commit, g, cuts)
 }
 
 // LogFinish marks the load complete; err is non-nil on failure. tips is the
@@ -236,15 +236,6 @@ func (r *Repo) LogSnapshot(from, to int) LogView {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.log.view(from, to)
-}
-
-// LogIndexOf returns sha's row index in the currently loaded log. A racing
-// reload can make it momentarily stale; the frontend's next LogRows call
-// corrects it.
-func (r *Repo) LogIndexOf(sha core.SHA) (index int, found bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.log.indexOf(sha)
 }
 
 // LogIndicesOf returns, in row order, the indices of every row whose SHA is
@@ -296,10 +287,10 @@ func (w *Worktree) restartLocked(cancel context.CancelFunc) (gen int) {
 // FilterAppend adds a commit as a filtered load streams in, as
 // Repo.LogAppend does; a no-op if gen is stale (a superseded stream still
 // draining).
-func (w *Worktree) FilterAppend(gen int, commit core.LogCommit, g graph.Row) {
+func (w *Worktree) FilterAppend(gen int, commit core.LogCommit, g graph.Row, cuts []graph.Cut) {
 	w.filterMu.Lock()
 	defer w.filterMu.Unlock()
-	w.filtered.add(gen, commit, g)
+	w.filtered.add(gen, commit, g, cuts)
 }
 
 // FilterFinish marks a filtered load complete; err is non-nil on failure. A
@@ -348,6 +339,17 @@ func (w *Worktree) LogIndicesOf(shas map[core.SHA]bool) (indices []int, generati
 	}
 	indices, generation = w.Repo.LogIndicesOf(shas)
 	return indices, generation, false
+}
+
+// LogIndexOf returns sha's row index in this worktree's current view, as
+// LogIndicesOf does. A racing reload can make it momentarily stale; the
+// frontend's next LogRows call corrects it.
+func (w *Worktree) LogIndexOf(sha core.SHA) (index int, found bool) {
+	indices, _, _ := w.LogIndicesOf(map[core.SHA]bool{sha: true})
+	if len(indices) == 0 {
+		return 0, false
+	}
+	return indices[0], true
 }
 
 // filteredIndicesOf mirrors FilterSnapshot, scoped to LogIndicesOf.
