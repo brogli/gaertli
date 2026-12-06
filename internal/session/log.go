@@ -51,9 +51,9 @@ type logState struct {
 type GraphKind uint8
 
 const (
-	ReplayedGraph GraphKind = iota // a layout checkpoint per segment, its rows replayed from it
+	NoGraph       GraphKind = iota // rows have no graph
+	ReplayedGraph                  // a layout checkpoint per segment, its rows replayed from it
 	KeptLanes                      // every row's lanes
-	NoGraph                        // rows have no graph
 )
 
 func (k GraphKind) replays() bool    { return k == ReplayedGraph }
@@ -475,7 +475,10 @@ func graphRow(row graph.Row, arrowEnd func(graph.Edge) (core.SHA, int)) core.Gra
 // parent, or for an Up arrow the nearest child its cut lines leave and how
 // many they are.
 func (s *logState) arrowEnd(e graph.Edge) (target core.SHA, lines int) {
-	line := s.cuts.lines[e.Colour]
+	line, ok := s.cuts.lines[e.Colour]
+	if !ok { // parents read back by hash laid out a line the stream did not
+		return "", 0
+	}
 	if e.Kind == graph.Down {
 		p := s.cuts.parents[line.parent]
 		return hexSHA(p.bytes[:p.len]), 0

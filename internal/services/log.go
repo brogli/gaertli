@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -153,7 +154,7 @@ func (c *Core) ReloadLog(ctx context.Context, id core.WorktreeID) error {
 	if !wt.Repo.LogReady() {
 		return nil
 	}
-	tips, err := refTips(ctx, wt.Runner, wt.Path)
+	tips, err := refTips(ctx, wt)
 	if err != nil {
 		return err
 	}
@@ -203,7 +204,7 @@ func (c *Core) streamLog(ctx context.Context, wt *session.Worktree, gen int) {
 	var tips map[string]string
 	if logErr == nil {
 		// a failure only makes the next ReloadLog reload
-		tips, _ = refTips(ctx, wt.Runner, wt.Path)
+		tips, _ = refTips(ctx, wt)
 	}
 	repo.LogFinish(gen, logErr, tips)
 	c.emitLogProgress(repo.Key, gen, loaded, true, logErr)
@@ -264,18 +265,23 @@ func writeCommitGraphIfLarge(ctx context.Context, wt *session.Worktree, loaded i
 }
 
 // refTips is the cheap "did anything move" signature: every
-// refs/heads|tags|remotes ref's SHA, plus a synthetic "HEAD" entry —
-// "ref:<branch>" if HEAD is on a branch (even unborn), or HEAD's own
-// resolved SHA if detached, so a plain branch switch counts as a change.
-func refTips(ctx context.Context, r git.Runner, dir string) (map[string]string, error) {
+// refs/heads|tags|remotes|replace ref's SHA, the shallow file's content (a
+// deepened clone and a replace ref change parents without moving a tip),
+// plus a synthetic "HEAD" entry — "ref:<branch>" if HEAD is on a branch
+// (even unborn), or HEAD's own resolved SHA if detached, so a plain branch
+// switch counts as a change.
+func refTips(ctx context.Context, wt *session.Worktree) (map[string]string, error) {
+	r, dir := wt.Runner, wt.Path
 	result, err := r.Run(ctx, git.Call{
 		Dir: dir, ReadOnly: true, Background: true,
-		Args: []string{"for-each-ref", "--format=%(refname)%1f%(objectname)%00", "refs/heads", "refs/tags", "refs/remotes"},
+		Args: []string{"for-each-ref", "--format=%(refname)%1f%(objectname)%00", "refs/heads", "refs/tags", "refs/remotes", "refs/replace"},
 	})
 	if err != nil {
 		return nil, err
 	}
 	tips := parseRefTips(result.Stdout)
+	shallow, _ := os.ReadFile(filepath.Join(wt.Repo.Key, "shallow")) // absent in a complete clone
+	tips["shallow"] = string(shallow)
 
 	branch, detached, err := headBranch(ctx, r, dir)
 	if err != nil {

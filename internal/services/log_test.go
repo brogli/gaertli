@@ -255,6 +255,36 @@ func TestReloadLogRestartsWhenARefOrOnlyHEADsTargetMoved(t *testing.T) {
 	}
 }
 
+// Deepening a shallow clone or grafting with git replace changes commits'
+// parents without moving a ref: the rows' graph must be read again.
+func TestReloadLogRestartsWhenParentsChangeWithoutARefMoving(t *testing.T) {
+	t.Parallel()
+	src := gittest.New(t)
+	gittest.Commit(t, src.Dir, "a.txt", "1", "first")
+	gittest.Commit(t, src.Dir, "a.txt", "2", "second")
+	clone := filepath.Join(t.TempDir(), "clone")
+	gittest.Run(t, src.Dir, "clone", "--depth=1", "file://"+src.Dir, clone)
+
+	c, id := openWorktree(t, clone)
+	loadLog(t, c, id)
+
+	for _, change := range [][]string{
+		{"fetch", "--deepen=1"},
+		{"replace", "--graft", "HEAD"},
+	} {
+		gen := logGeneration(t, c, id)
+		gittest.Run(t, clone, change...)
+		if err := c.ReloadLog(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+		waitForLog(t, c, id)
+
+		if got := logGeneration(t, c, id); got == gen {
+			t.Errorf("after git %v: Generation = %d, want incremented", change, gen)
+		}
+	}
+}
+
 // A reload that keeps the commit set (a tag added on HEAD) still replaces
 // the rows: its log:progress names the new generation, so a window knows
 // to drop the rows it cached.

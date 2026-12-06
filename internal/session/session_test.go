@@ -642,3 +642,24 @@ func TestReplayedArrowsResolveInTheirViewsGeneration(t *testing.T) {
 		t.Errorf("up arrows = %+v, want one naming %s for %d lines", ups, want, len(downs))
 	}
 }
+
+func TestFilterAppendFromAClearedStreamAddsNothing(t *testing.T) {
+	w := &Worktree{}
+	gen := w.FilterBegin(core.LogFilter{Branches: []core.RefName{"main"}}, ReplayedGraph, func() {})
+
+	w.FilterClear()
+	w.FilterAppend(gen, core.LogCommit{SHA: core.SHA(strings.Repeat("a", 40)), ShortSHA: "aaaaaaa"}, nil)
+
+	if n := w.filtered.len(); n != 0 {
+		t.Errorf("rows after a late append = %d, want 0", n)
+	}
+}
+
+func TestAnArrowWithoutACutLineHasNoTarget(t *testing.T) {
+	for _, kind := range []graph.EdgeKind{graph.Down, graph.Up} {
+		target, lines := (&logState{}).arrowEnd(graph.Edge{Kind: kind, Colour: 3})
+		if target != "" || lines != 0 {
+			t.Errorf("arrowEnd(kind %v) = %q, %d, want no target", kind, target, lines)
+		}
+	}
+}

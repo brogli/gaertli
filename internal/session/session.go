@@ -363,7 +363,8 @@ func (w *Worktree) filteredIndicesOf(shas map[core.SHA]bool) (indices []int, gen
 }
 
 // FilterClear cancels any running filtered stream and reverts LogRows to
-// the repo's shared cache.
+// the repo's shared cache. It bumps the generation, so the cancelled
+// stream's late FilterAppend/FilterFinish calls are dropped.
 func (w *Worktree) FilterClear() {
 	w.filterMu.Lock()
 	defer w.filterMu.Unlock()
@@ -371,7 +372,7 @@ func (w *Worktree) FilterClear() {
 		w.filterCancel()
 	}
 	w.filterActive, w.filter, w.filterCancel = false, core.LogFilter{}, nil
-	w.filtered = logState{gen: w.filtered.gen}
+	w.filtered = logState{gen: w.filtered.gen + 1}
 }
 
 // Manager mints and reuses sessions: opening the same worktree twice (by

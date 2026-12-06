@@ -20,6 +20,8 @@ func TestClassifyMapsPathsToTheirScope(t *testing.T) {
 		{"refs/heads/x", core.RefsChanged, true},
 		{"packed-refs", core.RefsChanged, true},
 		{"config", core.RefsChanged, true},
+		{"shallow", core.RefsChanged, true},
+		{"refs/replace/x", core.RefsChanged, true},
 		{"index", core.IndexChanged, true},
 		{"MERGE_HEAD", core.StateChanged, true},
 		{"rebase-merge", core.StateChanged, true},
