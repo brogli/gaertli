@@ -1,8 +1,9 @@
 # Docs
 
 - **`docs/` holds the current state, one folder or file per topic**: requirements, architecture,
-  conventions, the testing strategy, the CI pipelines, the release process. A folder's `README.md`
-  is its index. Plans, research notes, task lists and logs stay out of the repo.
+  conventions, the testing strategy, the CI pipelines, the release process, performance
+  measurements. A folder's `README.md` is its index. Plans, research notes, task lists and logs stay
+  out of the repo.
 - **Docs are written for people who want the point**: goal first, plain words, nothing a reader does
   not need, no history.
 - **Requirements are the only source of truth for what the app does.** Every behaviour a remark, a

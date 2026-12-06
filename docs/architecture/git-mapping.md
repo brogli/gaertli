@@ -14,6 +14,7 @@ leave out the flags those rules add everywhere.
 | Summary                   | `symbolic-ref HEAD`, `rev-parse HEAD`; the operation in progress from git's state files                                                    |
 | Refs                      | `for-each-ref` over heads, remotes and tags, with upstream and ahead/behind; `remote`                                                      |
 | Log                       | `log --topo-order --all` without the stash, streamed ([backend.md](backend.md))                                                            |
+| Log rows' text            | `log --no-walk=unsorted --stdin` with the rows' hashes, in their order                                                                     |
 | Filters                   | the same `log` over the picked refs, with `--author` and `-- <path>`                                                                       |
 | Search                    | a hash resolves with `rev-parse`; text is `log --grep` over the active filter, mapped onto loaded rows                                     |
 | A commit's details        | `show --name-status` against the first parent                                                                                              |

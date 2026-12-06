@@ -231,11 +231,11 @@ type LogView struct {
 }
 
 // LogSnapshot returns a snapshot of rows [from, to), clamped to
-// [0, len(log)).
-func (r *Repo) LogSnapshot(from, to int) LogView {
+// [0, len(log)), and the gaps in their text the caller fills.
+func (r *Repo) LogSnapshot(from, to int) (LogView, []TextGap) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.log.view(from, to)
+	return r.log.view(&r.mu, from, to)
 }
 
 // LogIndicesOf returns, in row order, the indices of every row whose SHA is
@@ -303,22 +303,23 @@ func (w *Worktree) FilterFinish(gen int, err *core.Error) {
 
 // LogSnapshot is what windows on this worktree show: its filtered view
 // while a filter is active, the repo's shared log otherwise.
-func (w *Worktree) LogSnapshot(from, to int) LogView {
-	if view, ok := w.FilterSnapshot(from, to); ok {
-		return view
+func (w *Worktree) LogSnapshot(from, to int) (LogView, []TextGap) {
+	if view, gaps, ok := w.FilterSnapshot(from, to); ok {
+		return view, gaps
 	}
 	return w.Repo.LogSnapshot(from, to)
 }
 
 // FilterSnapshot mirrors Repo.LogSnapshot, scoped to this worktree's
 // filtered view. ok is false when no filter is active.
-func (w *Worktree) FilterSnapshot(from, to int) (view LogView, ok bool) {
+func (w *Worktree) FilterSnapshot(from, to int) (view LogView, gaps []TextGap, ok bool) {
 	w.filterMu.Lock()
 	defer w.filterMu.Unlock()
 	if !w.filterActive {
-		return LogView{}, false
+		return LogView{}, nil, false
 	}
-	return w.filtered.view(from, to), true
+	view, gaps = w.filtered.view(&w.filterMu, from, to)
+	return view, gaps, true
 }
 
 // ActiveFilter returns the filtered view's own filter; ok is false while no

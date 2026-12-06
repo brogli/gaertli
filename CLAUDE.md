@@ -6,7 +6,8 @@ hands-off by Claude sessions.
 Read `docs/requirements/README.md` (what), `docs/architecture/README.md` (how it is built) and
 `docs/conventions/README.md` (how its code and docs are written) first, each an index of its folder,
 then only the topic files a task needs. `docs/testing.md` is the testing strategy, `docs/ci.md` what
-the CI pipelines do, `docs/releasing.md` how builds and releases work.
+the CI pipelines do, `docs/releasing.md` how builds and releases work,
+`docs/performance-measurement.md` the measured memory on a large repo.
 
 ## Process
 
@@ -76,3 +77,5 @@ the CI pipelines do, `docs/releasing.md` how builds and releases work.
 - `pkill -f <pattern>` with the pattern in the same command line kills the calling shell.
 - A GUI started from a tool call must not inherit the tool's stdout (`< /dev/null > log 2>&1`), or
   the call hangs until the app exits.
+- A GUI meant for Xvfb needs `GDK_BACKEND=x11`: GTK4 otherwise opens on WSLg's Wayland socket even
+  with `WAYLAND_DISPLAY` unset.

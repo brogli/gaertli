@@ -157,7 +157,7 @@ func TestRepoLogSnapshotClampsWindowAndReportsState(t *testing.T) {
 	gen, _ := r.LogBeginLoad()
 	appendCommits(r.LogAppend, gen, shaA, shaB)
 
-	view := r.LogSnapshot(0, 10)
+	view := snapshot(t, r, 0, 10)
 	if view.Loaded != 2 || view.Done || view.Err != nil {
 		t.Fatalf("LogSnapshot = %d rows, loaded=%d, done=%v, err=%v", len(view.Rows), view.Loaded, view.Done, view.Err)
 	}
@@ -167,7 +167,7 @@ func TestRepoLogSnapshotClampsWindowAndReportsState(t *testing.T) {
 
 	want := core.Errorf(core.Internal, "boom")
 	r.LogFinish(gen, want, nil)
-	view = r.LogSnapshot(0, 10)
+	view = snapshot(t, r, 0, 10)
 	if !view.Done || view.Err != want {
 		t.Errorf("after LogFinish: done=%v err=%v, want true, %v", view.Done, view.Err, want)
 	}
@@ -375,10 +375,10 @@ func TestManagerCloseTearsDownThePollerAndTheLastWorktreesWatcher(t *testing.T) 
 }
 
 func TestLogSnapshotReturnsEachCommitAsAppended(t *testing.T) {
-	sha256 := core.SHA(strings.Repeat("e", 64))
+	tip, sha256 := core.SHA(strings.Repeat("f", 64)), core.SHA(strings.Repeat("e", 64))
 	want := []core.LogCommit{
 		{
-			SHA: shaA, ShortSHA: string(shaA[:9]), Author: "Ann", AuthorAt: 1700000000, Subject: "tip",
+			SHA: tip, ShortSHA: string(tip[:9]), Author: "Ann", AuthorAt: 1700000000, Subject: "tip",
 			Refs:         []core.RefLabel{{Name: "main", Kind: core.BranchRef}},
 			CheckedOutIn: []string{"/wt"},
 			Graph:        core.GraphRow{Edges: []core.GraphEdge{{Lane: 0, Kind: core.OutEdge}}},
@@ -388,10 +388,10 @@ func TestLogSnapshotReturnsEachCommitAsAppended(t *testing.T) {
 	r := &Repo{}
 	gen, _ := r.LogBeginLoad()
 	layout := graph.NewLayout()
-	r.LogAppend(gen, want[0], layout.Next(graph.Commit{SHA: string(shaA), Parents: []string{string(sha256)}}), nil)
+	r.LogAppend(gen, want[0], layout.Next(graph.Commit{SHA: string(tip), Parents: []string{string(sha256)}}), nil)
 	r.LogAppend(gen, want[1], layout.Next(graph.Commit{SHA: string(sha256)}), nil)
 
-	if got := r.LogSnapshot(0, 2).Rows; !reflect.DeepEqual(got, want) {
+	if got := snapshot(t, r, 0, 2).Rows; !reflect.DeepEqual(got, want) {
 		t.Errorf("rows = %+v,\nwant %+v", got, want)
 	}
 	if indices, _ := r.LogIndicesOf(map[core.SHA]bool{sha256: true}); !slices.Equal(indices, []int{1}) {
@@ -407,12 +407,41 @@ func TestLogLongerThanOneChunkReadsBackInOrder(t *testing.T) {
 		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(fmt.Sprintf("%040x", i)), Subject: strconv.Itoa(i)}, graph.Row{}, nil)
 	}
 
-	view := r.LogSnapshot(chunkRows-1, chunkRows+1)
+	view := snapshot(t, r, chunkRows-1, chunkRows+1)
 	if view.Loaded != n || len(view.Rows) != 2 || view.Rows[0].Subject != strconv.Itoa(chunkRows-1) || view.Rows[1].Subject != strconv.Itoa(chunkRows) {
 		t.Errorf("rows across the chunk boundary = %+v (loaded %d), want subjects %d, %d of %d", view.Rows, view.Loaded, chunkRows-1, chunkRows, n)
 	}
 	if indices, _ := r.LogIndicesOf(map[core.SHA]bool{core.SHA(fmt.Sprintf("%040x", n-1)): true}); !slices.Equal(indices, []int{n - 1}) {
 		t.Errorf("LogIndicesOf(last) = %v, want [%d]", indices, n-1)
+	}
+}
+
+// An octopus merge opens three lanes that rows below share until the
+// middle one closes at a root, its lane left free: each row's lanes read
+// back as laid out.
+func TestLogGraphRowsReadBackAsLaidOut(t *testing.T) {
+	sha := func(c string) string { return strings.Repeat(c, 40) }
+	history := []graph.Commit{
+		{SHA: sha("a"), Parents: []string{sha("b"), sha("c"), sha("d")}},
+		{SHA: sha("b"), Parents: []string{sha("e")}},
+		{SHA: sha("c")},
+		{SHA: sha("d"), Parents: []string{sha("e")}},
+		{SHA: sha("e")},
+	}
+	r := &Repo{}
+	gen, _ := r.LogBeginLoad()
+	layout := graph.NewLayout()
+	var want []core.GraphRow
+	for _, c := range history {
+		row := layout.Next(c)
+		want = append(want, graphRow(row, nil))
+		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(c.SHA)}, row, nil)
+	}
+
+	for i, row := range snapshot(t, r, 0, len(history)).Rows {
+		if !reflect.DeepEqual(row.Graph, want[i]) {
+			t.Errorf("row %d graph = %+v, want %+v", i, row.Graph, want[i])
+		}
 	}
 }
 
@@ -451,7 +480,7 @@ func TestCutLineArrowsNameTheCommitAtTheirOtherEnd(t *testing.T) {
 
 	var downs []core.SHA
 	var ups []core.GraphEdge
-	for _, row := range r.LogSnapshot(0, tips+1).Rows {
+	for _, row := range snapshot(t, r, 0, tips+1).Rows {
 		for _, e := range row.Graph.Edges {
 			switch e.Kind {
 			case core.DownEdge:
@@ -482,5 +511,88 @@ var (
 func appendCommits(add func(int, core.LogCommit, graph.Row, []graph.Cut), gen int, shas ...core.SHA) {
 	for _, sha := range shas {
 		add(gen, core.LogCommit{SHA: sha}, graph.Row{}, nil)
+	}
+}
+
+// snapshot is r's rows [from, to), with every row's text kept by the log.
+func snapshot(t *testing.T, r *Repo, from, to int) LogView {
+	t.Helper()
+	view, gaps := r.LogSnapshot(from, to)
+	if len(gaps) > 0 {
+		t.Fatalf("rows [%d, %d) lack text in %d segments", from, to, len(gaps))
+	}
+	return view
+}
+
+// appendNumbered appends n commits, commit i's subject i.
+func appendNumbered(r *Repo, gen, n int) {
+	for i := range n {
+		r.LogAppend(gen, core.LogCommit{SHA: numberedSHA(i), Subject: strconv.Itoa(i)}, graph.Row{}, nil)
+	}
+}
+
+func numberedSHA(i int) core.SHA { return core.SHA(fmt.Sprintf("%040x", i+1)) }
+
+// fillRead fills gaps as if read back, each commit's subject "read " and
+// its hash, and returns each gap's hashes.
+func fillRead(gaps []TextGap) (read [][]string) {
+	for _, g := range gaps {
+		text := make([]CommitText, len(g.Hashes))
+		for i, h := range g.Hashes {
+			text[i] = CommitText{Subject: "read " + h}
+		}
+		g.Fill(text)
+		read = append(read, g.Hashes)
+	}
+	return read
+}
+
+// The stream keeps the text of the first segments while there is room;
+// later ones are read back by hash once, a segment at a time, and kept
+// until less recently used ones push them out.
+func TestLogReadsBackTheTextOfSegmentsItDoesNotKeep(t *testing.T) {
+	r := &Repo{}
+	gen, _ := r.LogBeginLoad()
+	kept := cachedSegments * segmentRows
+	appendNumbered(r, gen, kept+segmentRows+1)
+
+	view, gaps := r.LogSnapshot(kept-1, kept+1)
+	read := fillRead(gaps)
+	if got := []string{view.Rows[0].Subject, view.Rows[1].Subject}; !slices.Equal(got, []string{strconv.Itoa(kept - 1), "read " + string(numberedSHA(kept))}) {
+		t.Errorf("subjects across the last kept segment's end = %q", got)
+	}
+	if len(read) != 1 || len(read[0]) != segmentRows || read[0][0] != string(numberedSHA(kept)) || read[0][segmentRows-1] != string(numberedSHA(kept+segmentRows-1)) {
+		t.Fatalf("%d gaps, want one with the segment's %d hashes in order", len(read), segmentRows)
+	}
+
+	if _, gaps := r.LogSnapshot(kept, kept+1); len(gaps) != 0 {
+		t.Errorf("the segment read back lacks text again, want it kept")
+	}
+	// Keeping it pushed out the least recently used: the stream's second last.
+	if _, gaps := r.LogSnapshot(kept-2*segmentRows, kept-2*segmentRows+1); len(gaps) != 1 {
+		t.Errorf("after one segment more, the second last streamed segment lacks text in %d gaps, want 1", len(gaps))
+	}
+}
+
+// A reload during the read leaves the window whole in the old generation:
+// its rows and the text read for their hashes. The new log keeps none of
+// that text.
+func TestLogTextReadDuringAReloadStaysWithItsGeneration(t *testing.T) {
+	r := &Repo{}
+	gen, _ := r.LogBeginLoad()
+	n := (cachedSegments + 1) * segmentRows
+	appendNumbered(r, gen, n+1)
+	r.LogFinish(gen, nil, nil)
+
+	view, gaps := r.LogSnapshot(n-1, n)
+	newGen, _ := r.LogBeginReload()
+	appendNumbered(r, newGen, 1)
+	fillRead(gaps)
+
+	if view.Generation != gen || view.Loaded != n+1 || len(view.Rows) != 1 || view.Rows[0].SHA != numberedSHA(n-1) || view.Rows[0].Subject != "read "+string(numberedSHA(n-1)) {
+		t.Errorf("view = gen %d, %d loaded, rows %+v; want gen %d, %d loaded, row %d read back", view.Generation, view.Loaded, view.Rows, gen, n+1, n-1)
+	}
+	if len(r.log.texts) != 0 {
+		t.Errorf("the new generation keeps %d segments of text, want none", len(r.log.texts))
 	}
 }

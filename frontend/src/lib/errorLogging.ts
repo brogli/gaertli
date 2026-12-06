@@ -3,7 +3,7 @@ import { LogService } from '../../bindings/github.com/wailsapp/wails/v3/pkg/serv
 
 // logSafely never rejects: a failure sending the log call itself must not
 // become another unhandledrejection.
-function logSafely(message: string): void {
+export function logSafely(message: string): void {
   LogService.Error(message).catch(() => {})
 }
 
