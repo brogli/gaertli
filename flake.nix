@@ -55,6 +55,11 @@
             oldDependency = pkgs.bubblewrap;
             newDependency = bwrapShim;
           };
+          # 96 dpi, in GTK's unit of 1/1024 dpi.
+          gtkFontDpi = pkgs.writeTextDir "gtk-4.0/settings.ini" ''
+            [Settings]
+            gtk-xft-dpi=98304
+          '';
         in
         pkgs.mkShell {
           packages =
@@ -113,11 +118,13 @@
               source ${pkgs.mesa.llvmpipeHook}/nix-support/setup-hook
             fi
             if grep -qi microsoft /proc/version 2>/dev/null; then
-              # WSLg: on its Wayland path the page loads but never paints with
-              # the software driver; on X11 (XWayland) it renders.
-              export GDK_BACKEND=x11
-              # On X11 GTK draws the pointer from a cursor theme; without one
-              # the mouse is invisible over the window.
+              # WSLg reports a monitor without a physical size, and this
+              # shell's GTK has no font DPI on Wayland. WebKitGTK then derives
+              # an infinite DPI from the monitor: the page gets a 0x0 viewport
+              # and stays blank. A font DPI from GTK's settings takes precedence.
+              export XDG_CONFIG_DIRS=${gtkFontDpi}:''${XDG_CONFIG_DIRS:-/etc/xdg}
+              # On X11 (GDK_BACKEND=x11) GTK draws the pointer from a cursor
+              # theme; without one the mouse is invisible over the window.
               export XCURSOR_PATH=${pkgs.adwaita-icon-theme}/share/icons
               export XCURSOR_THEME=Adwaita
               export XCURSOR_SIZE=24
