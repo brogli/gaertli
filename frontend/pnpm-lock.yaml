@@ -48,8 +48,8 @@ importers:
         specifier: 1.3.0
         version: 1.3.0
       '@tanstack/vue-virtual':
-        specifier: 3.13.54
-        version: 3.13.54(vue@3.5.46(typescript@5.9.3))
+        specifier: 3.13.55
+        version: 3.13.55(vue@3.5.46(typescript@5.9.3))
       '@vueuse/core':
         specifier: 15.1.0
         version: 15.1.0(vue@3.5.46(typescript@5.9.3))
@@ -1232,11 +1232,11 @@ packages:
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7 || ^8
 
-  '@tanstack/virtual-core@3.19.13':
-    resolution: {integrity: sha512-CyCvMm7m5JuvPW6eMPZkZBZk6diySrlUQNNRpQPiEnh2vakyghx82Hw3wW2THFUsl6xJ6uM4lSUaiA2T0oYW8w==}
+  '@tanstack/virtual-core@3.19.14':
+    resolution: {integrity: sha512-3z6q1IVEwPqkXJCOGkfpGKrGCFUDgQFHFlKCOxHJZ59+fuHOBfEgY6RDD+1RrqWRrhKnKTafby6r9QoH8AWaNA==}
 
-  '@tanstack/vue-virtual@3.13.54':
-    resolution: {integrity: sha512-KIZR3xG56QORaFAUOg0oZzhOlxtaLwRw8W6WEeHUtzJ556tgcI2KuaSHy+GHe/tRi5/XOjn4c9BUYDI2zq2XxA==}
+  '@tanstack/vue-virtual@3.13.55':
+    resolution: {integrity: sha512-JMukt47sddpwvALoChtntOXhiZ62lvrHzSOQQJwLGxkgxNU7ONZu0C79IfjJ5F5rZZLHVFxf9d+arYQ1OSR9mA==}
     peerDependencies:
       vue: ^2.7.0 || ^3.0.0
 
@@ -3680,11 +3680,11 @@ snapshots:
       tailwindcss: 4.3.5
       vite: 8.4.0(@types/node@26.6.11)(jiti@2.7.0)(yaml@2.9.1)
 
-  '@tanstack/virtual-core@3.19.13': {}
+  '@tanstack/virtual-core@3.19.14': {}
 
-  '@tanstack/vue-virtual@3.13.54(vue@3.5.46(typescript@5.9.3))':
+  '@tanstack/vue-virtual@3.13.55(vue@3.5.46(typescript@5.9.3))':
     dependencies:
-      '@tanstack/virtual-core': 3.19.13
+      '@tanstack/virtual-core': 3.19.14
       vue: 3.5.46(typescript@5.9.3)
 
   '@types/chai@5.2.3':
