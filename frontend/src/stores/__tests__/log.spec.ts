@@ -17,6 +17,9 @@ const { Facade } = vi.hoisted(() => ({
 
 vi.mock('../../../bindings/github.com/brogli/gaertli/internal/app', () => ({ Facade }))
 
+const { logSafely } = vi.hoisted(() => ({ logSafely: vi.fn() }))
+vi.mock('@/lib/errorLogging', () => ({ logSafely }))
+
 vi.mock('@wailsio/runtime', () => import('@/testing/runtime'))
 import { Events, emit } from '@/testing/runtime'
 
@@ -47,6 +50,7 @@ describe('log store', () => {
     Facade.CommitDetails.mockReset()
     Facade.SearchLog.mockReset().mockResolvedValue({ indices: [], generation: 0, filtered: false })
     Events.On.mockReset()
+    logSafely.mockReset()
   })
 
   it('rows(from, to) caches its window: a repeated request does not call LogRows again', async () => {
@@ -93,6 +97,41 @@ describe('log store', () => {
       [200, 201],
     ])
     expect(log.rowCache.has(0)).toBe(true)
+  })
+
+  it('showRows() logs a window LogRows rejects and still runs the queued one', async () => {
+    const log = useLogStore()
+    await log.load('/repo')
+    let reject!: (reason: unknown) => void
+    Facade.LogRows.mockReturnValueOnce(new Promise((_, r) => (reject = r)))
+
+    const first = log.showRows(0, 1)
+    void log.showRows(200, 201)
+    reject(new Error('bad object'))
+    await first
+    await flushPromises()
+
+    expect(logSafely).toHaveBeenCalledWith(expect.stringContaining('bad object'))
+    expect(Facade.LogRows.mock.calls.map(([, from, to]) => [from, to])).toEqual([
+      [0, 1],
+      [200, 201],
+    ])
+  })
+
+  it('showRows() window queued before a view reset is not fetched after it', async () => {
+    const log = useLogStore()
+    await log.load('/repo')
+    let resolve!: (value: unknown) => void
+    Facade.LogRows.mockReturnValueOnce(new Promise((r) => (resolve = r)))
+
+    const first = log.showRows(0, 1)
+    void log.showRows(200, 201)
+    emit('log:progress', { data: { filtered: false, generation: 1, loaded: 0, done: false } })
+    resolve(rowsResult([rowFixture('a')], 1))
+    await first
+    await flushPromises()
+
+    expect(Facade.LogRows).toHaveBeenCalledTimes(1)
   })
 
   it('rows() still returns its rows while showRows() requests are coalesced', async () => {

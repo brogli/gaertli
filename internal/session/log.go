@@ -35,6 +35,7 @@ type logState struct {
 	belows  chunked[int32]
 	labels  map[int32]rowLabels // only the rows with refs or checkouts
 	cuts    cutTable
+	abbrev  int           // shortest ShortSHA the stream gave: the length text is read back at
 	filling []CommitText  // the text of the segment the stream is filling; append-only
 	texts   []textSegment // most recently used first
 	flat    bool          // rows have no graph: an author-filtered view
@@ -102,6 +103,9 @@ func (s *logState) add(gen int, commit core.LogCommit, g graph.Row, cuts []graph
 	}
 	s.addHash(sha.bytes[:sha.len])
 	s.addLanes(g)
+	if s.abbrev == 0 || len(commit.ShortSHA) < s.abbrev {
+		s.abbrev = len(commit.ShortSHA)
+	}
 	s.filling = append(s.filling, CommitText{
 		ShortSHA: commit.ShortSHA, Author: commit.Author, Subject: commit.Subject, AuthorAt: commit.AuthorAt,
 	})
@@ -156,9 +160,11 @@ func (s *logState) finish(gen int, err *core.Error) bool {
 }
 
 // TextGap is a segment of text a view lacks: Hashes, the segment's
-// commits in row order, name the text Fill takes.
+// commits in row order, name the text Fill takes; Abbrev is the short hash
+// length the log's stream gave.
 type TextGap struct {
 	Hashes []string
+	Abbrev int
 	rows   []core.LogCommit // the view's rows in the segment
 	from   int              // rows[0]'s index in Hashes
 	index  int
@@ -202,7 +208,7 @@ func (s *logState) view(mu *sync.Mutex, from, to int) (LogView, []TextGap) {
 			}
 		} else {
 			gaps = append(gaps, TextGap{
-				Hashes: s.shas(segStart, min(segEnd, loaded)), rows: segRows, from: start - segStart,
+				Hashes: s.shas(segStart, min(segEnd, loaded)), Abbrev: s.abbrev, rows: segRows, from: start - segStart,
 				index: index, gen: s.gen, mu: mu, log: s,
 			})
 		}

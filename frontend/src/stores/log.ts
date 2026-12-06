@@ -9,6 +9,7 @@ import {
   type LogCommit,
   type LogFilter,
 } from '../../bindings/github.com/brogli/gaertli/internal/core'
+import { logSafely } from '@/lib/errorLogging'
 import { onRepoChanged, onWindowEvent } from '@/lib/windowEvents'
 import type { CoreError } from '@/composables/useCoreCall'
 
@@ -51,6 +52,7 @@ function setBounded<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
 function resetView(view: RowView, generation = 0): void {
   view.cache.clear()
   view.pending.clear()
+  view.viewportQueued = null
   view.generation = generation
 }
 
@@ -250,7 +252,8 @@ export const useLogStore = defineStore('log', () => {
 
   // showRows loads the rows the list shows into the cache. Scrolling asks for
   // many windows; one runs at a time and only the newest asked-for window
-  // follows it. Callers that need their rows use rows().
+  // follows it. A failed window is logged and asked for again when the list
+  // shows it again. Callers that need their rows use rows().
   async function showRows(from: number, to: number): Promise<void> {
     const view = activeView.value
     if (view.viewportBusy) {
@@ -260,6 +263,9 @@ export const useLogStore = defineStore('log', () => {
     view.viewportBusy = true
     try {
       await rows(from, to)
+    } catch (err) {
+      // e.g. a commit a rewrite pruned: the ref-change reload replaces the log
+      logSafely(`log rows ${from}-${to}: ${String(err)}`)
     } finally {
       view.viewportBusy = false
       const next = view.viewportQueued

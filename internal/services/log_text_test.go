@@ -44,6 +44,9 @@ func TestLogRowsReadBackTheTextGitPrints(t *testing.T) {
 					t.Fatal(err)
 				}
 				waitForLogRows(t, c, id)
+				if filter.Empty() { // the stream has run: a later git process abbreviates longer
+					gittest.Run(t, dir, "config", "core.abbrev", "12")
+				}
 				res, err := c.LogRows(t.Context(), id, 16*1024-2, 16*1024+2)
 				if err != nil {
 					t.Fatal(err)
@@ -56,6 +59,9 @@ func TestLogRowsReadBackTheTextGitPrints(t *testing.T) {
 				}
 				if filter.Empty() && !hasRefLabel(res.Rows, "v1") {
 					t.Errorf("rows %+v lack the tag v1", res.Rows)
+				}
+				if filter.Empty() {
+					gittest.Run(t, dir, "config", "--unset", "core.abbrev")
 				}
 			}
 		})

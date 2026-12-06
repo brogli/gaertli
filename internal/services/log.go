@@ -82,24 +82,25 @@ func fillText(ctx context.Context, wt *session.Worktree, gaps []session.TextGap)
 	for _, g := range gaps {
 		hashes = append(hashes, g.Hashes...)
 	}
-	text, err := commitText(ctx, wt, hashes)
+	text, err := commitText(ctx, wt, hashes, gaps[0].Abbrev)
 	if err != nil {
 		return err
 	}
 	for _, g := range gaps {
-		g.Fill(text[:len(g.Hashes)])
+		g.Fill(slices.Clone(text[:len(g.Hashes)])) // a kept segment must not hold its neighbours' text
 		text = text[len(g.Hashes):]
 	}
 	return nil
 }
 
 // commitText reads the text of the commits hashes names, in their order. A
-// hash git lacks fails it with git's error.
-func commitText(ctx context.Context, wt *session.Worktree, hashes []string) ([]session.CommitText, error) {
+// hash git lacks fails it with git's error. Short hashes have abbrev digits,
+// the length the log's stream gave.
+func commitText(ctx context.Context, wt *session.Worktree, hashes []string, abbrev int) ([]session.CommitText, error) {
 	text := make([]session.CommitText, 0, len(hashes))
 	_, err := wt.Runner.Stream(ctx, git.Call{
-		Dir: wt.Path, ReadOnly: true, Stdin: []byte(strings.Join(hashes, "\n") + "\n"),
-		Args: []string{"log", "--no-walk=unsorted", "--stdin", "--format=" + textFormat},
+		Dir: wt.Path, ReadOnly: true, Background: true, Stdin: []byte(strings.Join(hashes, "\n") + "\n"),
+		Args: []string{"log", "--no-walk=unsorted", "--stdin", "--abbrev=" + strconv.Itoa(abbrev), "--format=" + textFormat},
 	}, func(record []byte) error {
 		c, _, err := parseLogRecord(record)
 		if err != nil {
