@@ -1,11 +1,11 @@
 import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
 
-// Browsers cap an element's layout height at 2^25 units; at the app's 200%
-// zoom that is 16,777,216 CSS px. A taller list is scrolled scaled down.
-// Display scaling lowers the cap further, so the scale rests on the
-// measured scroll range.
-const MAX_HEIGHT = 15_000_000
+// Blink/WebKit cap an element's layout height at 2^25 px (LayoutUnit, 100% zoom).
+// The scale comes from the measured scroll range: a browser saturates a taller
+// element at its cap and reports that as scrollHeight, so zoom and display
+// scaling need no margin. A spacer near the cap keeps the scale near 1.
+const MAX_HEIGHT = 2 ** 25
 
 interface WindowedRow {
   index: number

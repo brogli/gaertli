@@ -45,16 +45,17 @@ The pickers start no core until a repo is chosen, so no WSL core starts uninvite
   and owns the scroll element. VueUse
   [`useVirtualList(list, options)`](https://vueuse.org/core/useVirtualList/) also takes a list of
   full length.
-- **A very long list scrolls scaled.** Browsers cap an element's layout height at 2^25 px
+- **A very long list scrolls scaled.** Browsers cap an element's layout height at 2^25 px at 100%
+  zoom
   ([LayoutUnit](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/platform/LayoutUnit.h) in
-  Blink and WebKit), which at 200% zoom is 16.7M CSS px, so the spacer is capped at 15,000,000 px.
-  In a longer list, more than 625k rows at 24 px, `scrollTop` maps linearly to the list offset and
-  rows are drawn at their true pixel offset from the viewport top. The cap also shrinks with display
-  scaling and differs by engine, so the scale is computed from the scroll range the browser actually
-  lays out: the smaller of the spacer height and the element's `scrollHeight`, which Chromium
-  reports as its cap for a too-tall element. Wheel and scrollbar then move proportionally more rows,
-  about 2.4× on the 1.51M-commit Linux log. PageUp and PageDown move by one view less a row, since
-  native paging would move a page times the scale and skip commits.
+  Blink and WebKit), so the spacer is capped at 33,554,432 px. In a longer list, from about 1.4M
+  rows at 24 px, `scrollTop` maps linearly to the list offset and rows are drawn at their true pixel
+  offset from the viewport top. The browser's cap shrinks with display scaling and differs by
+  engine, so the scale is computed from the scroll range the browser actually lays out: the smaller
+  of the spacer height and the element's `scrollHeight`, which Chromium reports as its cap for a
+  too-tall element. The spacer cap therefore needs no margin. Wheel and scrollbar then move
+  proportionally more rows, about 1.08× on the 1.51M-commit Linux log. PageUp and PageDown move by
+  one view less a row, since native paging would move a page times the scale and skip commits.
 
 ## Diff window
 
