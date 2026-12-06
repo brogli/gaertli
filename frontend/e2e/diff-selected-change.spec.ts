@@ -18,7 +18,7 @@ test('unified, the diff opens with its first change outlined from its removed bl
 
   const far = page.locator('.cm-line.cm-chunk-selected', { hasText: 'far new line' })
   await expect(far).toBeInViewport()
-  expect(await offCentre(far, page.locator('.diff-view'))).toBeLessThan(2)
+  await expect.poll(() => offCentre(far, page.locator('.diff-view'))).toBeLessThan(1)
 })
 
 test('side by side, a step centres the change on both sides', async ({ page }) => {
@@ -33,6 +33,8 @@ test('side by side, a step centres the change on both sides', async ({ page }) =
   ] as const) {
     const far = page.locator(`.cm-merge-${side} .cm-line.cm-chunk-selected`, { hasText: text })
     await expect(far).toBeInViewport()
-    expect(await offCentre(far, page.locator(`.cm-merge-${side} .cm-scroller`))).toBeLessThan(2)
+    await expect
+      .poll(() => offCentre(far, page.locator(`.cm-merge-${side} .cm-scroller`)))
+      .toBeLessThan(1)
   }
 })

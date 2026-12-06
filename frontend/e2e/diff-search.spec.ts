@@ -19,7 +19,7 @@ test('unified, the search opens with the cursor in its field, centres a match an
 
   const match = page.locator('.cm-searchMatch-selected')
   await expect(match).toBeInViewport()
-  expect(await offCentre(match, page.locator('.diff-view'))).toBeLessThan(2)
+  await expect.poll(() => offCentre(match, page.locator('.diff-view'))).toBeLessThan(1)
   const toolbar = (await page.locator('.diff-toolbar').boundingBox())!
   const panel = (await page.locator('.cm-panels-top').boundingBox())!
   expect(panel.y).toBeCloseTo(toolbar.y + toolbar.height, 0)
