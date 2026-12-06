@@ -93,7 +93,7 @@ export const useLogStore = defineStore('log', () => {
   let unlisten: (() => void)[] = []
 
   // filterActive is !core.LogFilter.Empty(). activeLoaded is the row count
-  // LogList's virtualizer shows.
+  // LogList windows over.
   const filterActive = computed(() => {
     const f = filter.value
     return !!(f.author || (f.branches && f.branches.length > 0) || f.path)

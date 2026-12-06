@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="Row extends PickerRow">
-import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
-import { useVirtualizer } from '@tanstack/vue-virtual'
+import { onMounted, ref, useTemplateRef, watch } from 'vue'
+import { useWindowedRows } from '@/composables/useWindowedRows'
 import InputText from 'openvue/inputtext'
 import Button from 'openvue/button'
 import ContextMenu from 'openvue/contextmenu'
@@ -39,18 +39,20 @@ defineSlots<{
 }>()
 const { t } = useI18n()
 
-// Every row is one line of this height, so the virtualizer never measures.
+// Every row is one line of this height.
 const ROW_HEIGHT = 28
 
 const scroller = useTemplateRef<HTMLElement>('scroller')
-const virtualizer = useVirtualizer(
-  computed(() => ({
-    count: props.rows.length,
-    getScrollElement: () => scroller.value,
-    estimateSize: () => ROW_HEIGHT,
-    overscan: 10,
-  })),
-)
+const {
+  rows: windowRows,
+  height: listHeight,
+  scrollToIndex,
+} = useWindowedRows({
+  count: () => props.rows.length,
+  rowHeight: ROW_HEIGHT,
+  overscan: 10,
+  scrollElement: scroller,
+})
 
 function firstKey(): string | undefined {
   return props.rows.find((r) => !r.header)?.key
@@ -71,7 +73,7 @@ function move(step: number): void {
   const rows = props.rows.filter((r) => !r.header)
   const i = rows.findIndex((r) => r.key === activeKey.value) + step
   activeKey.value = rows[Math.min(Math.max(i, 0), rows.length - 1)]?.key
-  virtualizer.value.scrollToIndex(props.rows.findIndex((r) => r.key === activeKey.value))
+  scrollToIndex(props.rows.findIndex((r) => r.key === activeKey.value))
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -152,10 +154,10 @@ onMounted(() => root.value?.querySelector('input')?.focus())
       <ul
         class="picker-rows relative"
         role="listbox"
-        :style="{ height: `${virtualizer.getTotalSize()}px`, '--row-height': `${ROW_HEIGHT}px` }"
+        :style="{ height: `${listHeight}px`, '--row-height': `${ROW_HEIGHT}px` }"
       >
         <li
-          v-for="{ index, start } in virtualizer.getVirtualItems()"
+          v-for="{ index, start } in windowRows"
           :key="rows[index]!.key"
           class="absolute inset-x-0 top-0 flex h-(--row-height) min-w-0 items-center gap-1.5 rounded px-1.5"
           :class="[

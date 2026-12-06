@@ -34,6 +34,29 @@ Views the window's width hides stay mounted, which is how they keep their state.
 
 The pickers start no core until a repo is chosen, so no WSL core starts uninvited.
 
+- **Row windowing.** The log list and the picker list window their rows with the app's own
+  `useWindowedRows`. Rows have a fixed height, so only the rows in view are rendered and nothing is
+  kept per row: frontend memory does not grow with the commit count.
+- **Why not a library** (checked 2026-12-06).
+  [TanStack Virtual](https://github.com/TanStack/virtual/issues/565) has no fixed-size mode: every
+  change of the count allocates a `Float64Array` of 2 × count and an `Array` of count. That is 29 MB
+  at 1.51M commits, and the count changes on every load progress tick.
+  [OpenVue VirtualScroller](https://openvue.dev/virtualscroller) needs an items array of full length
+  and owns the scroll element. VueUse
+  [`useVirtualList(list, options)`](https://vueuse.org/core/useVirtualList/) also takes a list of
+  full length.
+- **A very long list scrolls scaled.** Browsers cap an element's layout height at 2^25 px at 100%
+  zoom
+  ([LayoutUnit](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/platform/LayoutUnit.h) in
+  Blink and WebKit), so the spacer is capped at 33,554,432 px. In a longer list, from about 1.4M
+  rows at 24 px, `scrollTop` maps linearly to the list offset and rows are drawn at their true pixel
+  offset from the viewport top. The browser's cap shrinks with display scaling and differs by
+  engine, so the scale is computed from the scroll range the browser actually lays out: the smaller
+  of the spacer height and the element's `scrollHeight`, which Chromium reports as its cap for a
+  too-tall element. The spacer cap therefore needs no margin. Wheel and scrollbar then move
+  proportionally more rows, about 1.08× on the 1.51M-commit Linux log. PageUp and PageDown move by
+  one view less a row, since native paging would move a page times the scale and skip commits.
+
 ## Diff window
 
 The diff window selects nothing: it shows a target (a commit, a range, a working-tree side, a
