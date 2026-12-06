@@ -32,7 +32,7 @@ test('scrolling the log loads further rows beyond the first screenful', async ({
 })
 
 // A streamed load must leave the list at its top, newest commit first: the
-// virtualizer must not shift scrollTop while rows arrive.
+// windowing must not shift scrollTop while rows arrive.
 test('after a streamed load the list is still at the top with row 0 visible', async ({ page }) => {
   await openMockRepo(page)
   await page.waitForFunction(() => window.__e2eLogRowsCalls.length > 0)

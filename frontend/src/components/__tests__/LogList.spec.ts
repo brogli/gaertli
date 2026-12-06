@@ -627,6 +627,18 @@ describe('LogList', () => {
     expect(log.pendingScrollTo).toBeNull()
   }
 
+  it('a jump to the last commit of a 1.5-million-commit log renders that row', async () => {
+    const { wrapper } = await mountWithRows([])
+    const log = useLogStore()
+    log.loaded = 1_509_840
+
+    log.pendingScrollTo = 1_509_839
+    await flushPromises()
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.find('[data-index="1509839"]').exists()).toBe(true)
+  })
+
   it("clicking an arrow selects and scrolls to the commit at its line's other end, not the clicked row", async () => {
     const { wrapper, arrow } = await mountWithArrow()
 

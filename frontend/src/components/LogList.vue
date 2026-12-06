@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch, watchEffect } from 'vue'
 import { useI18n } from '@/i18n'
-import { useVirtualizer } from '@tanstack/vue-virtual'
+import { useWindowedRows } from '@/composables/useWindowedRows'
 import ContextMenu from 'openvue/contextmenu'
 import { useLogStore } from '@/stores/log'
 import { useCompareStore } from '@/stores/compare'
@@ -61,9 +61,9 @@ onMounted(() => {
 
 const parentRef = ref<HTMLElement | null>(null)
 
-// Rows are one fixed-height line (subject ellipsised), so the virtualizer
-// never measures them: measuring shifts scrollTop while rows stream in,
-// leaving a fresh list scrolled away from the top or blank.
+// Rows are one fixed-height line (subject ellipsised), so none is measured:
+// measuring shifts scrollTop while rows stream in, leaving a fresh list
+// scrolled away from the top or blank.
 const ROW_HEIGHT = 24
 
 // A row shows this many ref labels, then "+N" naming them all on hover.
@@ -84,17 +84,19 @@ function shownRefs(row: LogCommit) {
   )
 }
 
-const virtualizer = useVirtualizer(
-  computed(() => ({
-    count: log.activeLoaded,
-    getScrollElement: () => parentRef.value,
-    estimateSize: () => ROW_HEIGHT,
-    overscan: 12,
-  })),
-)
+const {
+  rows: windowRows,
+  height: listHeight,
+  scrollToIndex,
+} = useWindowedRows({
+  count: () => log.activeLoaded,
+  rowHeight: ROW_HEIGHT,
+  overscan: 12,
+  scrollElement: parentRef,
+})
 
 const visibleRows = computed(() =>
-  virtualizer.value.getVirtualItems().map((item) => ({ item, row: log.rowCache.get(item.index) })),
+  windowRows.value.map((item) => ({ item, row: log.rowCache.get(item.index) })),
 )
 const renderedRows = computed(() => visibleRows.value.flatMap(({ row }) => (row ? [row] : [])))
 // The graph and hash columns are as wide as the widest graph and the
@@ -175,7 +177,7 @@ watch(
   () => log.pendingScrollTo,
   (index) => {
     if (index === null) return
-    virtualizer.value.scrollToIndex(index, { align: 'center' })
+    scrollToIndex(index, 'center')
     log.pendingScrollTo = null
   },
 )
@@ -368,7 +370,7 @@ const gitDefaults: PickOptions = { noCommit: false, recordOrigin: false }
       userSelect: 'none',
     }"
   >
-    <div class="relative w-full" :style="{ height: `${virtualizer.getTotalSize()}px` }">
+    <div class="relative w-full" :style="{ height: `${listHeight}px` }">
       <div
         v-for="{ item, row } in visibleRows"
         :key="item.index"
