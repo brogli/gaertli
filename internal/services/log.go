@@ -35,9 +35,9 @@ const logTimeout = 10 * time.Minute
 // logFormat is the git log record layout LoadLog streams.
 const logFormat = "%H%x1f%h%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s%x00"
 
-// textFormat is logFormat with its refs left empty: LogRows reads rows'
-// text back with it.
-var textFormat = strings.Replace(logFormat, "%D", "", 1)
+// textFormat is logFormat with its parents and refs left empty: LogRows
+// reads rows' text back with it.
+const textFormat = "%H%x1f%h%x1f%x1f%an%x1f%at%x1f%x1f%s%x00"
 
 // LoadLog implements core.API.
 func (c *Core) LoadLog(ctx context.Context, id core.WorktreeID) error {
@@ -49,7 +49,7 @@ func (c *Core) LoadLog(ctx context.Context, id core.WorktreeID) error {
 	if !ok {
 		// Another window of this repo loaded it, or is loading it: the
 		// caller's window learns the current count the same way.
-		view, _ := wt.LogSnapshot(0, 0, nil) // no rows: nothing to read
+		view, _ := wt.LogSnapshot(0, 0) // no rows: no gaps
 		c.emitLogProgress(wt.Repo.Key, view.Generation, view.Loaded, view.Done, view.Err)
 		return nil
 	}
@@ -63,10 +63,8 @@ func (c *Core) LogRows(ctx context.Context, id core.WorktreeID, from, to int) (c
 	if err != nil {
 		return core.LogRowsResult{}, err
 	}
-	view, err := wt.LogSnapshot(from, to, func(hashes []core.SHA) ([]session.CommitText, error) {
-		return commitText(ctx, wt, hashes)
-	})
-	if err != nil {
+	view, gaps := wt.LogSnapshot(from, to)
+	if err := fillText(ctx, wt, gaps); err != nil {
 		return core.LogRowsResult{}, err
 	}
 	return core.LogRowsResult{
@@ -75,34 +73,49 @@ func (c *Core) LogRows(ctx context.Context, id core.WorktreeID, from, to int) (c
 	}, nil
 }
 
+// fillText fills gaps with their text, read from git in one call.
+func fillText(ctx context.Context, wt *session.Worktree, gaps []session.TextGap) error {
+	if len(gaps) == 0 {
+		return nil
+	}
+	var hashes []string
+	for _, g := range gaps {
+		hashes = append(hashes, g.Hashes...)
+	}
+	text, err := commitText(ctx, wt, hashes)
+	if err != nil {
+		return err
+	}
+	for _, g := range gaps {
+		g.Fill(text[:len(g.Hashes)])
+		text = text[len(g.Hashes):]
+	}
+	return nil
+}
+
 // commitText reads the text of the commits hashes names, in their order. A
 // hash git lacks fails it with git's error.
-func commitText(ctx context.Context, wt *session.Worktree, hashes []core.SHA) ([]session.CommitText, error) {
-	var stdin bytes.Buffer
-	for _, h := range hashes {
-		stdin.WriteString(string(h) + "\n")
-	}
-	result, err := wt.Runner.Run(ctx, git.Call{
-		Dir: wt.Path, ReadOnly: true, Stdin: stdin.Bytes(),
+func commitText(ctx context.Context, wt *session.Worktree, hashes []string) ([]session.CommitText, error) {
+	text := make([]session.CommitText, 0, len(hashes))
+	_, err := wt.Runner.Stream(ctx, git.Call{
+		Dir: wt.Path, ReadOnly: true, Stdin: []byte(strings.Join(hashes, "\n") + "\n"),
 		Args: []string{"log", "--no-walk=unsorted", "--stdin", "--format=" + textFormat},
+	}, func(record []byte) error {
+		c, _, err := parseLogRecord(record)
+		if err != nil {
+			return err
+		}
+		if len(text) == len(hashes) || string(c.SHA) != hashes[len(text)] {
+			return core.Errorf(core.Internal, "git log read %s out of order", c.SHA)
+		}
+		text = append(text, session.CommitText{ShortSHA: c.ShortSHA, Author: c.Author, Subject: c.Subject, AuthorAt: c.AuthorAt})
+		return nil
 	})
 	if err != nil {
 		return nil, core.ErrorOf(err)
 	}
-	records := nulRecords(result.Stdout)
-	if len(records) != len(hashes) {
-		return nil, core.Errorf(core.Internal, "git log read %d commits, want %d", len(records), len(hashes))
-	}
-	text := make([]session.CommitText, len(records))
-	for i, record := range records {
-		c, _, err := parseLogRecord([]byte(record))
-		if err != nil {
-			return nil, err
-		}
-		if c.SHA != hashes[i] {
-			return nil, core.Errorf(core.Internal, "git log read %s in place of %s", c.SHA, hashes[i])
-		}
-		text[i] = session.CommitText{ShortSHA: c.ShortSHA, Author: c.Author, Subject: c.Subject, AuthorAt: c.AuthorAt}
+	if len(text) != len(hashes) {
+		return nil, core.Errorf(core.Internal, "git log read %d commits, want %d", len(text), len(hashes))
 	}
 	return text, nil
 }

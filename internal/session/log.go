@@ -1,7 +1,6 @@
 package session
 
 import (
-	"cmp"
 	"encoding/hex"
 	"slices"
 	"sync"
@@ -50,8 +49,9 @@ type CommitText struct {
 	AuthorAt                  int64
 }
 
-// ReadText reads the text of the commits hashes names, in their order.
-type ReadText func(hashes []core.SHA) ([]CommitText, error)
+func (t CommitText) applyTo(c *core.LogCommit) {
+	c.ShortSHA, c.Author, c.Subject, c.AuthorAt = t.ShortSHA, t.Author, t.Subject, t.AuthorAt
+}
 
 type textSegment struct {
 	index int
@@ -110,14 +110,15 @@ func (s *logState) add(gen int, commit core.LogCommit, g graph.Row, cuts []graph
 		if len(s.texts) < cachedSegments {
 			s.texts = append(s.texts, textSegment{index: s.len()/segmentRows - 1, rows: s.filling})
 		}
-		s.filling = nil
+		s.filling = make([]CommitText, 0, segmentRows)
 	}
 }
 
 func (s *logState) addHash(hash []byte) {
-	if s.len() == 0 {
+	if s.len() == 0 { // the first row sizes the columns
 		s.hashLen = len(hash)
 		s.hashes.size = chunkRows * len(hash)
+		s.lanes.size, s.ends.size, s.belows.size = chunkRows, chunkRows, chunkRows
 	}
 	if len(hash) != s.hashLen {
 		panic("session: a log mixes SHA-1 and SHA-256 hashes")
@@ -135,7 +136,7 @@ func (s *logState) addLanes(g graph.Row) {
 		nBelow:   uint8(len(g.Below)),
 		lane:     g.Lane,
 	}
-	if n := s.len(); n > 0 && slices.Equal(s.graph(n-1).Below, g.Below) {
+	if n := s.len(); n > 0 && slices.Equal(s.below(s.lanes.at(n-1)), g.Below) {
 		row.below = s.lanes.at(n - 1).below
 	} else {
 		row.below = uint32(s.belows.add(g.Below...))
@@ -154,43 +155,34 @@ func (s *logState) finish(gen int, err *core.Error) bool {
 	return true
 }
 
-// withText fills in the text of view's rows, segs as s.view gave them:
-// what s keeps, else what read reads by hash, called without mu held and
-// kept in s. Every row stays of view's generation: text read for a
-// generation since replaced still describes the rows it was read for, and
-// is not kept.
-func withText(mu *sync.Mutex, s *logState, view LogView, segs []viewSegment, read ReadText) (LogView, error) {
-	for _, seg := range segs {
-		if seg.text == nil {
-			var err error
-			if seg.text, err = read(seg.hashes); err != nil {
-				return LogView{}, err
-			}
-			mu.Lock()
-			s.keepText(view.Generation, seg.index, seg.text)
-			mu.Unlock()
-		}
-		for i := range seg.rows {
-			t := seg.text[seg.from+i]
-			seg.rows[i].ShortSHA, seg.rows[i].Author, seg.rows[i].Subject, seg.rows[i].AuthorAt = t.ShortSHA, t.Author, t.Subject, t.AuthorAt
-		}
-	}
-	return view, nil
+// TextGap is a segment of text a view lacks: Hashes, the segment's
+// commits in row order, name the text Fill takes.
+type TextGap struct {
+	Hashes []string
+	rows   []core.LogCommit // the view's rows in the segment
+	from   int              // rows[0]'s index in Hashes
+	index  int
+	gen    int
+	mu     *sync.Mutex // guards log
+	log    *logState
 }
 
-// viewSegment is the part of a view's rows in one segment, from the
-// segment's row from on, and the segment's text, or its hashes to read the
-// text with if s does not keep it.
-type viewSegment struct {
-	index, from int
-	rows        []core.LogCommit
-	text        []CommitText
-	hashes      []core.SHA
+// Fill sets the view's rows' text from text, the text of Hashes, and keeps
+// it in the log unless the log has restarted since the view: the view's
+// rows stay of its generation either way.
+func (g TextGap) Fill(text []CommitText) {
+	for i := range g.rows {
+		text[g.from+i].applyTo(&g.rows[i])
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.log.keepText(g.gen, g.index, text)
 }
 
 // view is the stream's state with rows [from, to), clamped to [0,
-// s.len()), their text left out, and the segments those rows span.
-func (s *logState) view(from, to int) (LogView, []viewSegment) {
+// s.len()), their text filled in where s keeps it, and the gaps where it
+// does not; mu is the owner's mutex.
+func (s *logState) view(mu *sync.Mutex, from, to int) (LogView, []TextGap) {
 	loaded := s.len()
 	from = min(max(from, 0), loaded)
 	to = min(max(to, from), loaded)
@@ -198,18 +190,25 @@ func (s *logState) view(from, to int) (LogView, []viewSegment) {
 	for i := range rows {
 		rows[i] = s.commit(from + i)
 	}
-	var segs []viewSegment
+	var gaps []TextGap
 	for start := from; start < to; {
-		seg := viewSegment{index: start / segmentRows, from: start % segmentRows}
-		end := min((seg.index+1)*segmentRows, to)
-		seg.rows = rows[start-from : end-from]
-		if seg.text = s.text(seg.index); seg.text == nil {
-			seg.hashes = s.shas(seg.index*segmentRows, min((seg.index+1)*segmentRows, loaded))
+		index := start / segmentRows
+		segStart, segEnd := index*segmentRows, (index+1)*segmentRows
+		end := min(segEnd, to)
+		segRows := rows[start-from : end-from]
+		if text := s.text(index); text != nil {
+			for i := range segRows {
+				text[start-segStart+i].applyTo(&segRows[i])
+			}
+		} else {
+			gaps = append(gaps, TextGap{
+				Hashes: s.shas(segStart, min(segEnd, loaded)), rows: segRows, from: start - segStart,
+				index: index, gen: s.gen, mu: mu, log: s,
+			})
 		}
-		segs = append(segs, seg)
 		start = end
 	}
-	return LogView{Rows: rows, Loaded: loaded, Done: s.done, Generation: s.gen, Err: s.err}, segs
+	return LogView{Rows: rows, Loaded: loaded, Done: s.done, Generation: s.gen, Err: s.err}, gaps
 }
 
 // text is segment index's text if s keeps it, nil if not.
@@ -237,10 +236,10 @@ func (s *logState) keepText(gen, index int, text []CommitText) {
 }
 
 // shas is the hashes of rows [from, to) in hex.
-func (s *logState) shas(from, to int) []core.SHA {
-	shas := make([]core.SHA, 0, to-from)
+func (s *logState) shas(from, to int) []string {
+	shas := make([]string, 0, to-from)
 	for i := from; i < to; i++ {
-		shas = append(shas, s.sha(i))
+		shas = append(shas, string(s.sha(i)))
 	}
 	return shas
 }
@@ -279,7 +278,7 @@ func (s *logState) commit(i int) core.LogCommit {
 }
 
 // sha is row i's hash in hex.
-func (s *logState) sha(i int) core.SHA { return core.SHA(hex.EncodeToString(s.hash(i))) }
+func (s *logState) sha(i int) core.SHA { return hexSHA(s.hash(i)) }
 
 func (s *logState) hash(i int) []byte { return s.hashes.slice(i*s.hashLen, s.hashLen) }
 
@@ -289,15 +288,18 @@ func (s *logState) graph(i int) graph.Row {
 	l := s.lanes.at(i)
 	return graph.Row{
 		Ends:     s.ends.slice(int(l.ends), int(l.nEnds)),
-		Below:    s.belows.slice(int(l.below), int(l.nBelow)),
+		Below:    s.below(l),
 		Colour:   l.colour,
 		Overflow: l.overflow,
 		Lane:     l.lane,
 	}
 }
 
-// chunked is a column grown by whole chunks of size elements (chunkRows if
-// 0), so a long log is never copied into a larger array.
+// below is l's Below; it aliases the belows arena: never modify it.
+func (s *logState) below(l rowLanes) []int32 { return s.belows.slice(int(l.below), int(l.nBelow)) }
+
+// chunked is a column grown by whole chunks of size elements, so a long log
+// is never copied into a larger array.
 type chunked[T any] struct {
 	chunks [][]T
 	size   int
@@ -305,14 +307,13 @@ type chunked[T any] struct {
 
 // add appends vs within one chunk and returns the index of the first.
 func (c *chunked[T]) add(vs ...T) int {
-	size := cmp.Or(c.size, chunkRows)
 	switch n := len(c.chunks); {
 	case n == 0:
 		c.chunks = [][]T{nil} // grows like a slice: a short log stays small
-	case len(c.chunks[n-1])+len(vs) > size:
+	case len(c.chunks[n-1])+len(vs) > c.size:
 		last := &c.chunks[n-1]
-		*last = append(*last, make([]T, size-len(*last))...) // padded, so index i sits in chunk i/size
-		c.chunks = append(c.chunks, make([]T, 0, size))
+		*last = append(*last, make([]T, c.size-len(*last))...) // padded, so index i sits in chunk i/size
+		c.chunks = append(c.chunks, make([]T, 0, c.size))
 	}
 	at := c.len()
 	last := &c.chunks[len(c.chunks)-1]
@@ -325,7 +326,7 @@ func (c *chunked[T]) len() int {
 	if n == 0 {
 		return 0
 	}
-	return (n-1)*cmp.Or(c.size, chunkRows) + len(c.chunks[n-1])
+	return (n-1)*c.size + len(c.chunks[n-1])
 }
 
 func (c *chunked[T]) at(i int) T { return c.slice(i, 1)[0] }
@@ -335,9 +336,8 @@ func (c *chunked[T]) slice(i, n int) []T {
 	if n == 0 {
 		return nil
 	}
-	size := cmp.Or(c.size, chunkRows)
-	at := i % size
-	return c.chunks[i/size][at : at+n : at+n]
+	at := i % c.size
+	return c.chunks[i/c.size][at : at+n : at+n]
 }
 
 var edgeKinds = [...]core.EdgeKind{
@@ -366,7 +366,8 @@ func graphRow(row graph.Row, arrowEnd func(graph.Edge) (core.SHA, int)) core.Gra
 func (s *logState) arrowEnd(e graph.Edge) (target core.SHA, lines int) {
 	line := s.cuts.lines[e.Colour]
 	if e.Kind == graph.Down {
-		return s.cuts.parents[line.parent].hex(), 0
+		p := s.cuts.parents[line.parent]
+		return hexSHA(p.bytes[:p.len]), 0
 	}
 	return s.sha(int(line.childRow)), int(line.count)
 }
@@ -418,8 +419,7 @@ type binarySHA struct {
 	len   uint8 // 20 or 32
 }
 
-// hex is b as a hex SHA.
-func (b binarySHA) hex() core.SHA { return core.SHA(hex.EncodeToString(b.bytes[:b.len])) }
+func hexSHA(hash []byte) core.SHA { return core.SHA(hex.EncodeToString(hash)) }
 
 // mustSHABytes is shaBytes for a hash git gave: a malformed one is a bug.
 func mustSHABytes(sha string) binarySHA {
@@ -430,8 +430,7 @@ func mustSHABytes(sha string) binarySHA {
 	return key
 }
 
-// shaBytes is sha in binary; ok is false for a
-// malformed sha.
+// shaBytes is sha in binary; ok is false for a malformed sha.
 func shaBytes(sha core.SHA) (key binarySHA, ok bool) {
 	if sha.Validate() != nil {
 		return key, false

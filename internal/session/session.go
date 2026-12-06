@@ -231,12 +231,11 @@ type LogView struct {
 }
 
 // LogSnapshot returns a snapshot of rows [from, to), clamped to
-// [0, len(log)), reading with read the text the log does not keep.
-func (r *Repo) LogSnapshot(from, to int, read ReadText) (LogView, error) {
+// [0, len(log)), and the gaps in their text the caller fills.
+func (r *Repo) LogSnapshot(from, to int) (LogView, []TextGap) {
 	r.mu.Lock()
-	view, segs := r.log.view(from, to)
-	r.mu.Unlock()
-	return withText(&r.mu, &r.log, view, segs, read)
+	defer r.mu.Unlock()
+	return r.log.view(&r.mu, from, to)
 }
 
 // LogIndicesOf returns, in row order, the indices of every row whose SHA is
@@ -304,25 +303,23 @@ func (w *Worktree) FilterFinish(gen int, err *core.Error) {
 
 // LogSnapshot is what windows on this worktree show: its filtered view
 // while a filter is active, the repo's shared log otherwise.
-func (w *Worktree) LogSnapshot(from, to int, read ReadText) (LogView, error) {
-	if view, ok, err := w.FilterSnapshot(from, to, read); ok {
-		return view, err
+func (w *Worktree) LogSnapshot(from, to int) (LogView, []TextGap) {
+	if view, gaps, ok := w.FilterSnapshot(from, to); ok {
+		return view, gaps
 	}
-	return w.Repo.LogSnapshot(from, to, read)
+	return w.Repo.LogSnapshot(from, to)
 }
 
 // FilterSnapshot mirrors Repo.LogSnapshot, scoped to this worktree's
 // filtered view. ok is false when no filter is active.
-func (w *Worktree) FilterSnapshot(from, to int, read ReadText) (view LogView, ok bool, err error) {
+func (w *Worktree) FilterSnapshot(from, to int) (view LogView, gaps []TextGap, ok bool) {
 	w.filterMu.Lock()
+	defer w.filterMu.Unlock()
 	if !w.filterActive {
-		w.filterMu.Unlock()
-		return LogView{}, false, nil
+		return LogView{}, nil, false
 	}
-	view, segs := w.filtered.view(from, to)
-	w.filterMu.Unlock()
-	view, err = withText(&w.filterMu, &w.filtered, view, segs, read)
-	return view, true, err
+	view, gaps = w.filtered.view(&w.filterMu, from, to)
+	return view, gaps, true
 }
 
 // ActiveFilter returns the filtered view's own filter; ok is false while no

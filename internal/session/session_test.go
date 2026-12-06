@@ -4,7 +4,6 @@ package session
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -518,9 +517,9 @@ func appendCommits(add func(int, core.LogCommit, graph.Row, []graph.Cut), gen in
 // snapshot is r's rows [from, to), with every row's text kept by the log.
 func snapshot(t *testing.T, r *Repo, from, to int) LogView {
 	t.Helper()
-	view, err := r.LogSnapshot(from, to, nil)
-	if err != nil {
-		t.Fatal(err)
+	view, gaps := r.LogSnapshot(from, to)
+	if len(gaps) > 0 {
+		t.Fatalf("rows [%d, %d) lack text in %d segments", from, to, len(gaps))
 	}
 	return view
 }
@@ -534,17 +533,18 @@ func appendNumbered(r *Repo, gen, n int) {
 
 func numberedSHA(i int) core.SHA { return core.SHA(fmt.Sprintf("%040x", i+1)) }
 
-// readBack is a ReadText that records each call's hashes and gives each
-// commit the subject "read " and its hash.
-func readBack(calls *[][]core.SHA) ReadText {
-	return func(hashes []core.SHA) ([]CommitText, error) {
-		*calls = append(*calls, hashes)
-		text := make([]CommitText, len(hashes))
-		for i, h := range hashes {
-			text[i] = CommitText{Subject: "read " + string(h)}
+// fillRead fills gaps as if read back, each commit's subject "read " and
+// its hash, and returns each gap's hashes.
+func fillRead(gaps []TextGap) (read [][]string) {
+	for _, g := range gaps {
+		text := make([]CommitText, len(g.Hashes))
+		for i, h := range g.Hashes {
+			text[i] = CommitText{Subject: "read " + h}
 		}
-		return text, nil
+		g.Fill(text)
+		read = append(read, g.Hashes)
 	}
+	return read
 }
 
 // The stream keeps the text of the first segments while there is room;
@@ -555,26 +555,22 @@ func TestLogReadsBackTheTextOfSegmentsItDoesNotKeep(t *testing.T) {
 	gen, _ := r.LogBeginLoad()
 	kept := cachedSegments * segmentRows
 	appendNumbered(r, gen, kept+segmentRows+1)
-	var calls [][]core.SHA
-	read := readBack(&calls)
 
-	view, err := r.LogSnapshot(kept-1, kept+1, read)
-	if err != nil {
-		t.Fatal(err)
-	}
+	view, gaps := r.LogSnapshot(kept-1, kept+1)
+	read := fillRead(gaps)
 	if got := []string{view.Rows[0].Subject, view.Rows[1].Subject}; !slices.Equal(got, []string{strconv.Itoa(kept - 1), "read " + string(numberedSHA(kept))}) {
 		t.Errorf("subjects across the last kept segment's end = %q", got)
 	}
-	if len(calls) != 1 || len(calls[0]) != segmentRows || calls[0][0] != numberedSHA(kept) || calls[0][segmentRows-1] != numberedSHA(kept+segmentRows-1) {
-		t.Fatalf("read %d calls, want one with the segment's %d hashes in order", len(calls), segmentRows)
+	if len(read) != 1 || len(read[0]) != segmentRows || read[0][0] != string(numberedSHA(kept)) || read[0][segmentRows-1] != string(numberedSHA(kept+segmentRows-1)) {
+		t.Fatalf("%d gaps, want one with the segment's %d hashes in order", len(read), segmentRows)
 	}
 
-	if _, err := r.LogSnapshot(kept, kept+1, read); err != nil || len(calls) != 1 {
-		t.Errorf("reading the segment again called read %d times (err %v), want it kept", len(calls)-1, err)
+	if _, gaps := r.LogSnapshot(kept, kept+1); len(gaps) != 0 {
+		t.Errorf("the segment read back lacks text again, want it kept")
 	}
 	// Keeping it pushed out the least recently used: the stream's second last.
-	if _, err := r.LogSnapshot(kept-2*segmentRows, kept-2*segmentRows+1, read); err != nil || len(calls) != 2 {
-		t.Errorf("after one segment more, the second last streamed segment read %d times, want 1", len(calls)-1)
+	if _, gaps := r.LogSnapshot(kept-2*segmentRows, kept-2*segmentRows+1); len(gaps) != 1 {
+		t.Errorf("after one segment more, the second last streamed segment lacks text in %d gaps, want 1", len(gaps))
 	}
 }
 
@@ -587,33 +583,16 @@ func TestLogTextReadDuringAReloadStaysWithItsGeneration(t *testing.T) {
 	n := (cachedSegments + 1) * segmentRows
 	appendNumbered(r, gen, n+1)
 	r.LogFinish(gen, nil, nil)
-	var calls [][]core.SHA
-	read := readBack(&calls)
 
-	view, err := r.LogSnapshot(n-1, n, func(hashes []core.SHA) ([]CommitText, error) {
-		newGen, _ := r.LogBeginReload()
-		appendNumbered(r, newGen, 1)
-		return read(hashes)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	view, gaps := r.LogSnapshot(n-1, n)
+	newGen, _ := r.LogBeginReload()
+	appendNumbered(r, newGen, 1)
+	fillRead(gaps)
+
 	if view.Generation != gen || view.Loaded != n+1 || len(view.Rows) != 1 || view.Rows[0].SHA != numberedSHA(n-1) || view.Rows[0].Subject != "read "+string(numberedSHA(n-1)) {
 		t.Errorf("view = gen %d, %d loaded, rows %+v; want gen %d, %d loaded, row %d read back", view.Generation, view.Loaded, view.Rows, gen, n+1, n-1)
 	}
 	if len(r.log.texts) != 0 {
 		t.Errorf("the new generation keeps %d segments of text, want none", len(r.log.texts))
-	}
-}
-
-func TestLogTextReadFailureFailsTheWindow(t *testing.T) {
-	r := &Repo{}
-	gen, _ := r.LogBeginLoad()
-	n := (cachedSegments + 1) * segmentRows
-	appendNumbered(r, gen, n)
-	want := core.Errorf(core.GitFailed, "bad object")
-
-	if _, err := r.LogSnapshot(n-1, n, func([]core.SHA) ([]CommitText, error) { return nil, want }); !errors.Is(err, want) {
-		t.Errorf("err = %v, want %v", err, want)
 	}
 }
