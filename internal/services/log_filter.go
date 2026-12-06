@@ -8,7 +8,6 @@ import (
 
 	"github.com/brogli/gaertli/internal/core"
 	"github.com/brogli/gaertli/internal/git"
-	"github.com/brogli/gaertli/internal/graph"
 	"github.com/brogli/gaertli/internal/session"
 )
 
@@ -21,6 +20,19 @@ var hashPattern = regexp.MustCompile(`^[0-9a-f]{4,40}$`)
 // unfiltered load, also what tools/bench times.
 func LogArgs(f core.LogFilter) []string {
 	return logArgs(f, "", logFormat, "--topo-order", "--parents", "--decorate=full")
+}
+
+// graphKind is how a view of f keeps its graph. Under a path limit git
+// rewrites parents, and a commit read back by hash shows its own: such a
+// view keeps every row's lanes.
+func graphKind(f core.LogFilter) session.GraphKind {
+	switch {
+	case f.Flat():
+		return session.NoGraph
+	case f.Path != "":
+		return session.KeptLanes
+	}
+	return session.ReplayedGraph
 }
 
 // searchArgs is SearchLog's message match: a --grep pass over f's
@@ -71,7 +83,7 @@ func (c *Core) SetLogFilter(ctx context.Context, id core.WorktreeID, filter core
 		return nil
 	}
 	filterCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	gen := wt.FilterBegin(filter, cancel)
+	gen := wt.FilterBegin(filter, graphKind(filter), cancel)
 	go c.streamFilteredLog(filterCtx, wt, filter, gen)
 	return nil
 }
@@ -81,7 +93,7 @@ func (c *Core) SetLogFilter(ctx context.Context, id core.WorktreeID, filter core
 func (c *Core) streamFilteredLog(ctx context.Context, wt *session.Worktree, filter core.LogFilter, gen int) {
 	progress := func(loaded int, done bool) { c.emitFilterProgress(wt.ID, gen, loaded, done, nil) }
 	loaded, logErr := streamCommits(ctx, wt, filter, false,
-		func(commit core.LogCommit, g graph.Row, cuts []graph.Cut) { wt.FilterAppend(gen, commit, g, cuts) }, progress)
+		func(commit core.LogCommit, parents []string) { wt.FilterAppend(gen, commit, parents) }, progress)
 	wt.FilterFinish(gen, logErr)
 	c.emitFilterProgress(wt.ID, gen, loaded, true, logErr)
 }

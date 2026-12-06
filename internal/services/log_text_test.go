@@ -1,16 +1,18 @@
-// Requirements: FR-LOG-01, FR-LOG-09, QA-PERF-07
+// Requirements: FR-LOG-01, FR-LOG-02, FR-LOG-06, FR-LOG-07, FR-LOG-09, QA-PERF-07
 
 package services
 
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/brogli/gaertli/internal/core"
 	"github.com/brogli/gaertli/internal/git/gittest"
+	"github.com/brogli/gaertli/internal/session"
 )
 
 // keptRows is more rows than a log keeps the text of: the rows from
@@ -95,4 +97,94 @@ func TestLogRowsOfACommitGitLacksFailWithGitsError(t *testing.T) {
 	if e := core.ErrorOf(err); e == nil || e.Code != core.GitFailed {
 		t.Errorf("err = %v, want git's failure", err)
 	}
+}
+
+// Rows read back past what the log keeps get the graph the stream laid out
+// for them: lanes, colours, overflow and arrows with their targets, in the
+// repo-wide log, a branch-filtered and a path-filtered view.
+func TestLogRowsReadBackTheGraphTheStreamLaidOut(t *testing.T) {
+	const branches = 40 // more lines than lanes: lines are cut
+	dir := gittest.New(t).Dir
+	steps := []gittest.Step{{Message: "root"}}
+	for i := 1; i < keptRows+1200; i++ {
+		b := i % branches
+		step := gittest.Step{Branch: fmt.Sprintf("b%02d", b), Message: strconv.Itoa(i), Files: map[string]string{"a.txt": strconv.Itoa(i)}}
+		if i <= branches {
+			step.From = "master"
+		}
+		if b == branches-1 { // left out of the branch and path filters
+			step.Files = map[string]string{"b.txt": strconv.Itoa(i)}
+		}
+		if i%997 == 0 {
+			step = gittest.Step{Branch: "master", Merge: step.Branch, Message: "merge " + step.Branch}
+		}
+		steps = append(steps, step)
+	}
+	shas := gittest.History(t, dir, steps...)
+	for _, i := range []int{3000, 9000, 15000} { // branch tips mid-line recolour it
+		gittest.Run(t, dir, "branch", "tip"+strconv.Itoa(i), string(shas[i]))
+	}
+	c, id := openWorktree(t, dir)
+	loadLog(t, c, id)
+	wt, err := c.sessions.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var allButOne []core.RefName
+	for b := range branches - 1 {
+		allButOne = append(allButOne, core.RefName(fmt.Sprintf("b%02d", b)))
+	}
+	for _, filter := range []core.LogFilter{{}, {Branches: allButOne}, {Path: "a.txt"}} {
+		if !filter.Empty() {
+			if err := c.SetLogFilter(t.Context(), id, filter); err != nil {
+				t.Fatal(err)
+			}
+			waitForLogRows(t, c, id)
+		}
+		want := streamedGraph(t, wt, filter)
+		if len(want) < keptRows {
+			t.Fatalf("filter %+v: %d rows, want more than the %d the log keeps", filter, len(want), keptRows)
+		}
+		if filter.Empty() && !hasArrows(want) {
+			t.Fatal("the log has no arrows to check")
+		}
+		// Last segment first: each read back pushes out the one to read next.
+		for from := len(want) / 1024 * 1024; from >= 0; from -= 1024 {
+			res, err := c.LogRows(t.Context(), id, from, from+1024)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, row := range res.Rows {
+				if !reflect.DeepEqual(row.Graph, want[from+i]) {
+					t.Fatalf("filter %+v: row %d graph = %+v,\nwant %+v", filter, from+i, row.Graph, want[from+i])
+				}
+			}
+		}
+	}
+}
+
+// streamedGraph is the graph rows filter's stream lays out in wt, kept as
+// lanes.
+func streamedGraph(t *testing.T, wt *session.Worktree, filter core.LogFilter) []core.GraphRow {
+	t.Helper()
+	lanes := &session.Worktree{Repo: &session.Repo{}}
+	gen := lanes.FilterBegin(core.LogFilter{Path: "keeps lanes"}, session.KeptLanes, func() {})
+	loaded, err := streamCommits(t.Context(), wt, filter, false,
+		func(c core.LogCommit, parents []string) { lanes.FilterAppend(gen, c, parents) }, func(int, bool) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, _, _ := lanes.FilterSnapshot(0, loaded)
+	rows := make([]core.GraphRow, loaded)
+	for i, row := range view.Rows {
+		rows[i] = row.Graph
+	}
+	return rows
+}
+
+func hasArrows(rows []core.GraphRow) bool {
+	return slices.ContainsFunc(rows, func(row core.GraphRow) bool {
+		return slices.ContainsFunc(row.Edges, func(e core.GraphEdge) bool { return e.Kind == core.UpEdge && e.Target != "" })
+	})
 }

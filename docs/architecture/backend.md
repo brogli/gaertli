@@ -100,11 +100,12 @@ sequenceDiagram
 - A row keeps only the lines that start or end at its commit; the lanes passing it are shared with
   the rows around it, and whole rows are built only for the rows a window reads. On a wide history
   the passing lanes would otherwise be most of the log's memory.
-- A row keeps its hash, graph and labels, but not its text. The text of the rows near the top and of
-  the last windows read is kept; the rest is read back from git by hash, a block of rows at a time,
-  when a window shows it. Memory then grows with the history's graph, not its messages.
-- A path filter keeps the graph valid, since git rewrites parents across the commits it filters out.
-  A new filter kills the running filtered log.
+- A row keeps its hash and labels, but not its text. The text of the rows near the top and of the
+  last windows read is kept; the rest is read back from git by hash, a block of rows at a time, when
+  a window shows it. Memory then grows with the history's graph, not its messages.
+- The full log and branch filters keep one graph layout checkpoint per block of rows and redraw a
+  block's graph from git's parents when shown. A path filter keeps each row's lanes, since git
+  rewrites parents across the commits it filters out. A new filter kills the running filtered log.
 - A `refs` change restarts the log only if the ref tips differ from those of the last finished load.
 
 ## Noticing outside changes

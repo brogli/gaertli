@@ -117,7 +117,7 @@ func TestLinesMeetAtRowBoundaries(t *testing.T) {
 	cuts := map[int32]bool{}
 	cutToward := map[string]bool{}
 	downs := 0
-	for i, c := range randomHistory(1000, 100) {
+	for i, c := range randomHistory(1000, 100, strconv.Itoa) {
 		row := l.Next(c)
 		ups := 0
 		for _, e := range row.Ends {
@@ -304,19 +304,20 @@ func TestOctopusPastTheCapCountsItsHiddenLinesOnItsOwnRow(t *testing.T) {
 	}
 }
 
-// randomHistory returns n commits, newest first, each with 0 to 3 parents
-// among the reach commits before it: branch tips, forks, merges and roots
-// in one topologically ordered stream.
-func randomHistory(n, reach int) []Commit {
+// randomHistory returns n commits named by sha, newest first, each with 0
+// to 3 parents, or 8 (an octopus), among the reach commits before it:
+// branch tips, local branch tips, forks, merges and roots in one
+// topologically ordered stream.
+func randomHistory(n, reach int, sha func(int) string) []Commit {
 	rng := rand.New(rand.NewPCG(1, 2))
 	commits := make([]Commit, n) // oldest first
 	for i := range commits {
-		c := Commit{SHA: strconv.Itoa(i)}
-		for range []int{0, 1, 1, 1, 2, 3}[rng.IntN(6)] {
+		c := Commit{SHA: sha(i), BranchTip: rng.IntN(20) == 0}
+		for range []int{0, 1, 1, 1, 1, 1, 2, 3, 8}[rng.IntN(9)] {
 			if i == 0 {
 				break
 			}
-			p := strconv.Itoa(i - 1 - rng.IntN(min(i, reach)))
+			p := sha(i - 1 - rng.IntN(min(i, reach)))
 			if !slices.Contains(c.Parents, p) {
 				c.Parents = append(c.Parents, p)
 			}

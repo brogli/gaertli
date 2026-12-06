@@ -139,22 +139,22 @@ func TestWorktreeRunnerEmitsACommandSinkEvent(t *testing.T) {
 func TestRepoLogBeginLoadIsIdempotent(t *testing.T) {
 	r := &Repo{}
 
-	if _, ok := r.LogBeginLoad(); !ok {
+	if _, ok := r.LogBeginLoad(ReplayedGraph); !ok {
 		t.Fatal("first LogBeginLoad() ok = false, want true")
 	}
-	if _, ok := r.LogBeginLoad(); ok {
+	if _, ok := r.LogBeginLoad(ReplayedGraph); ok {
 		t.Error("second LogBeginLoad() while loading ok = true, want false")
 	}
 
 	r.LogFinish(0, nil, nil)
-	if _, ok := r.LogBeginLoad(); ok {
+	if _, ok := r.LogBeginLoad(ReplayedGraph); ok {
 		t.Error("LogBeginLoad() after LogFinish ok = true, want false (already loaded)")
 	}
 }
 
 func TestRepoLogSnapshotClampsWindowAndReportsState(t *testing.T) {
 	r := &Repo{}
-	gen, _ := r.LogBeginLoad()
+	gen, _ := r.LogBeginLoad(ReplayedGraph)
 	appendCommits(r.LogAppend, gen, shaA, shaB)
 
 	view := snapshot(t, r, 0, 10)
@@ -175,7 +175,7 @@ func TestRepoLogSnapshotClampsWindowAndReportsState(t *testing.T) {
 
 func TestRepoLogIndicesOfMapsSHAsToRowIndices(t *testing.T) {
 	r := &Repo{}
-	gen, _ := r.LogBeginLoad()
+	gen, _ := r.LogBeginLoad(ReplayedGraph)
 	appendCommits(r.LogAppend, gen, shaA, shaB, shaC)
 
 	indices, resultGen := r.LogIndicesOf(map[core.SHA]bool{shaC: true, shaA: true, shaD: true})
@@ -190,9 +190,9 @@ func TestRepoLogIndicesOfMapsSHAsToRowIndices(t *testing.T) {
 
 func TestWorktreeLogIndicesOfPrefersTheFilteredViewWhenActive(t *testing.T) {
 	w := &Worktree{Repo: &Repo{}}
-	baseGen, _ := w.Repo.LogBeginLoad()
+	baseGen, _ := w.Repo.LogBeginLoad(ReplayedGraph)
 	appendCommits(w.Repo.LogAppend, baseGen, shaA)
-	filterGen := w.FilterBegin(core.LogFilter{Path: "x"}, func() {})
+	filterGen := w.FilterBegin(core.LogFilter{Path: "x"}, KeptLanes, func() {})
 	appendCommits(w.FilterAppend, filterGen, shaB)
 
 	indices, gen, filtered := w.LogIndicesOf(map[core.SHA]bool{shaB: true, shaA: true})
@@ -210,7 +210,7 @@ func TestWorktreeLogIndicesOfPrefersTheFilteredViewWhenActive(t *testing.T) {
 
 func TestWorktreeLogIndicesOfFallsBackToTheBaseLogWithNoFilterActive(t *testing.T) {
 	w := &Worktree{Repo: &Repo{}}
-	gen, _ := w.Repo.LogBeginLoad()
+	gen, _ := w.Repo.LogBeginLoad(ReplayedGraph)
 	appendCommits(w.Repo.LogAppend, gen, shaA)
 
 	indices, resultGen, filtered := w.LogIndicesOf(map[core.SHA]bool{shaA: true})
@@ -225,12 +225,12 @@ func TestWorktreeLogIndicesOfFallsBackToTheBaseLogWithNoFilterActive(t *testing.
 
 func TestLogBeginReloadFailsWhileALoadIsInFlight(t *testing.T) {
 	r := &Repo{}
-	gen, ok := r.LogBeginLoad()
+	gen, ok := r.LogBeginLoad(ReplayedGraph)
 	if !ok {
 		t.Fatal("LogBeginLoad() ok = false, want true")
 	}
 
-	if _, ok := r.LogBeginReload(); ok {
+	if _, ok := r.LogBeginReload(ReplayedGraph); ok {
 		t.Error("LogBeginReload() while a load is in flight ok = true, want false")
 	}
 
@@ -242,7 +242,7 @@ func TestLogBeginReloadFailsWhileALoadIsInFlight(t *testing.T) {
 // filter FilterClear just cleared.
 func TestFilterRestartFindsNothingActiveAfterFilterClear(t *testing.T) {
 	w := &Worktree{}
-	w.FilterBegin(core.LogFilter{Path: "a"}, func() {})
+	w.FilterBegin(core.LogFilter{Path: "a"}, KeptLanes, func() {})
 
 	w.FilterClear()
 
@@ -254,9 +254,9 @@ func TestFilterRestartFindsNothingActiveAfterFilterClear(t *testing.T) {
 // Nor can it restart a filter SetLogFilter already replaced.
 func TestFilterRestartRestartsTheCurrentFilterNotAnEarlierOne(t *testing.T) {
 	w := &Worktree{}
-	w.FilterBegin(core.LogFilter{Path: "a"}, func() {})
+	w.FilterBegin(core.LogFilter{Path: "a"}, KeptLanes, func() {})
 	second := core.LogFilter{Path: "b"}
-	gen2 := w.FilterBegin(second, func() {})
+	gen2 := w.FilterBegin(second, KeptLanes, func() {})
 
 	filter, gen, ok := w.FilterRestart(func() {})
 
@@ -386,10 +386,9 @@ func TestLogSnapshotReturnsEachCommitAsAppended(t *testing.T) {
 		{SHA: sha256, ShortSHA: string(sha256[:7]), Author: "Ann", AuthorAt: 1600000000, Subject: "root", Graph: core.GraphRow{Edges: []core.GraphEdge{{Lane: 0, Kind: core.InEdge}}}},
 	}
 	r := &Repo{}
-	gen, _ := r.LogBeginLoad()
-	layout := graph.NewLayout()
-	r.LogAppend(gen, want[0], layout.Next(graph.Commit{SHA: string(tip), Parents: []string{string(sha256)}}), nil)
-	r.LogAppend(gen, want[1], layout.Next(graph.Commit{SHA: string(sha256)}), nil)
+	gen, _ := r.LogBeginLoad(ReplayedGraph)
+	r.LogAppend(gen, want[0], []string{string(sha256)})
+	r.LogAppend(gen, want[1], nil)
 
 	if got := snapshot(t, r, 0, 2).Rows; !reflect.DeepEqual(got, want) {
 		t.Errorf("rows = %+v,\nwant %+v", got, want)
@@ -401,10 +400,10 @@ func TestLogSnapshotReturnsEachCommitAsAppended(t *testing.T) {
 
 func TestLogLongerThanOneChunkReadsBackInOrder(t *testing.T) {
 	r := &Repo{}
-	gen, _ := r.LogBeginLoad()
+	gen, _ := r.LogBeginLoad(ReplayedGraph)
 	const n = chunkRows*2 + 1
 	for i := range n {
-		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(fmt.Sprintf("%040x", i)), Subject: strconv.Itoa(i)}, graph.Row{}, nil)
+		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(fmt.Sprintf("%040x", i)), Subject: strconv.Itoa(i)}, nil)
 	}
 
 	view := snapshot(t, r, chunkRows-1, chunkRows+1)
@@ -429,13 +428,12 @@ func TestLogGraphRowsReadBackAsLaidOut(t *testing.T) {
 		{SHA: sha("e")},
 	}
 	r := &Repo{}
-	gen, _ := r.LogBeginLoad()
+	gen, _ := r.LogBeginLoad(ReplayedGraph)
 	layout := graph.NewLayout()
 	var want []core.GraphRow
 	for _, c := range history {
-		row := layout.Next(c)
-		want = append(want, graphRow(row, nil))
-		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(c.SHA)}, row, nil)
+		want = append(want, graphRow(layout.Next(c), nil))
+		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(c.SHA)}, c.Parents)
 	}
 
 	for i, row := range snapshot(t, r, 0, len(history)).Rows {
@@ -449,7 +447,7 @@ func TestLogGraphRowsReadBackAsLaidOut(t *testing.T) {
 func TestLogIndicesOfMatchesOnlyTheWholeHash(t *testing.T) {
 	sha256 := core.SHA(strings.Repeat("a", 40) + strings.Repeat("0", 24))
 	r := &Repo{}
-	gen, _ := r.LogBeginLoad()
+	gen, _ := r.LogBeginLoad(ReplayedGraph)
 	appendCommits(r.LogAppend, gen, sha256)
 
 	for _, sha := range []core.SHA{shaA, "", "aa"} {
@@ -467,12 +465,8 @@ func TestCutLineArrowsNameTheCommitAtTheirOtherEnd(t *testing.T) {
 	sha := func(i int) string { return fmt.Sprintf("%040x", i+1) }
 	root := sha(tips)
 	r := &Repo{}
-	gen, _ := r.LogBeginLoad()
-	layout := graph.NewLayout()
-	add := func(c string, parents ...string) {
-		row := layout.Next(graph.Commit{SHA: c, Parents: parents})
-		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(c)}, row, layout.Cuts())
-	}
+	gen, _ := r.LogBeginLoad(ReplayedGraph)
+	add := func(c string, parents ...string) { r.LogAppend(gen, core.LogCommit{SHA: core.SHA(c)}, parents) }
 	for i := range tips {
 		add(sha(i), root)
 	}
@@ -508,9 +502,9 @@ var (
 
 // appendCommits appends a graphless commit per sha through add, a
 // Repo.LogAppend or Worktree.FilterAppend.
-func appendCommits(add func(int, core.LogCommit, graph.Row, []graph.Cut), gen int, shas ...core.SHA) {
+func appendCommits(add func(int, core.LogCommit, []string), gen int, shas ...core.SHA) {
 	for _, sha := range shas {
-		add(gen, core.LogCommit{SHA: sha}, graph.Row{}, nil)
+		add(gen, core.LogCommit{SHA: sha}, nil)
 	}
 }
 
@@ -527,7 +521,7 @@ func snapshot(t *testing.T, r *Repo, from, to int) LogView {
 // appendNumbered appends n commits, commit i's subject i.
 func appendNumbered(r *Repo, gen, n int) {
 	for i := range n {
-		r.LogAppend(gen, core.LogCommit{SHA: numberedSHA(i), Subject: strconv.Itoa(i)}, graph.Row{}, nil)
+		r.LogAppend(gen, core.LogCommit{SHA: numberedSHA(i), Subject: strconv.Itoa(i)}, nil)
 	}
 }
 
@@ -541,7 +535,7 @@ func fillRead(gaps []TextGap) (read [][]string) {
 		for i, h := range g.Hashes {
 			text[i] = CommitText{Subject: "read " + h}
 		}
-		g.Fill(text)
+		g.Fill(text, make([][]string, len(g.Hashes))) // roots, as appendNumbered adds them
 		read = append(read, g.Hashes)
 	}
 	return read
@@ -552,7 +546,7 @@ func fillRead(gaps []TextGap) (read [][]string) {
 // until less recently used ones push them out.
 func TestLogReadsBackTheTextOfSegmentsItDoesNotKeep(t *testing.T) {
 	r := &Repo{}
-	gen, _ := r.LogBeginLoad()
+	gen, _ := r.LogBeginLoad(ReplayedGraph)
 	kept := cachedSegments * segmentRows
 	appendNumbered(r, gen, kept+segmentRows+1)
 
@@ -579,20 +573,93 @@ func TestLogReadsBackTheTextOfSegmentsItDoesNotKeep(t *testing.T) {
 // that text.
 func TestLogTextReadDuringAReloadStaysWithItsGeneration(t *testing.T) {
 	r := &Repo{}
-	gen, _ := r.LogBeginLoad()
+	gen, _ := r.LogBeginLoad(ReplayedGraph)
 	n := (cachedSegments + 1) * segmentRows
 	appendNumbered(r, gen, n+1)
 	r.LogFinish(gen, nil, nil)
 
 	view, gaps := r.LogSnapshot(n-1, n)
-	newGen, _ := r.LogBeginReload()
+	newGen, _ := r.LogBeginReload(ReplayedGraph)
 	appendNumbered(r, newGen, 1)
 	fillRead(gaps)
 
 	if view.Generation != gen || view.Loaded != n+1 || len(view.Rows) != 1 || view.Rows[0].SHA != numberedSHA(n-1) || view.Rows[0].Subject != "read "+string(numberedSHA(n-1)) {
 		t.Errorf("view = gen %d, %d loaded, rows %+v; want gen %d, %d loaded, row %d read back", view.Generation, view.Loaded, view.Rows, gen, n+1, n-1)
 	}
-	if len(r.log.texts) != 0 {
-		t.Errorf("the new generation keeps %d segments of text, want none", len(r.log.texts))
+	if len(r.log.segments) != 0 {
+		t.Errorf("the new generation keeps %d segments of text, want none", len(r.log.segments))
+	}
+}
+
+// A reload between a view and the read of a segment it lacks leaves the
+// segment's replayed arrows naming the commits at their other end in the
+// view's generation.
+func TestReplayedArrowsResolveInTheirViewsGeneration(t *testing.T) {
+	const tips = 40
+	sha := func(prefix string, i int) string { return fmt.Sprintf("%s%039x", prefix, i) }
+	root := sha("f", tips)
+	r := &Repo{}
+	gen, _ := r.LogBeginLoad(ReplayedGraph)
+	start := cachedSegments * segmentRows // the first segment the stream does not keep
+	appendNumbered(r, gen, start)
+	for i := range tips {
+		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(sha("f", i))}, []string{root})
+	}
+	r.LogAppend(gen, core.LogCommit{SHA: core.SHA(root)}, nil)
+	for i := range segmentRows - tips { // into the next segment, so the stream is not filling this one
+		r.LogAppend(gen, core.LogCommit{SHA: core.SHA(sha("e", i))}, nil)
+	}
+	r.LogFinish(gen, nil, nil)
+
+	view, gaps := r.LogSnapshot(start, start+tips+1)
+	newGen, _ := r.LogBeginReload(ReplayedGraph)
+	appendNumbered(r, newGen, 1)
+	if len(gaps) != 1 {
+		t.Fatalf("%d gaps, want 1", len(gaps))
+	}
+	parents := make([][]string, len(gaps[0].Hashes))
+	for i := range tips {
+		parents[i] = []string{root}
+	}
+	gaps[0].Fill(make([]CommitText, len(parents)), parents)
+
+	var downs []core.SHA
+	var ups []core.GraphEdge
+	for _, row := range view.Rows {
+		for _, e := range row.Graph.Edges {
+			switch e.Kind {
+			case core.DownEdge:
+				downs = append(downs, e.Target)
+			case core.UpEdge:
+				ups = append(ups, e)
+			}
+		}
+	}
+	if len(downs) == 0 || slices.ContainsFunc(downs, func(s core.SHA) bool { return s != core.SHA(root) }) {
+		t.Errorf("down arrow targets = %v, want the root %s", downs, root)
+	}
+	if want := core.SHA(sha("f", len(downs)-1)); len(ups) != 1 || ups[0].Target != want || ups[0].Lines != len(downs) {
+		t.Errorf("up arrows = %+v, want one naming %s for %d lines", ups, want, len(downs))
+	}
+}
+
+func TestFilterAppendFromAClearedStreamAddsNothing(t *testing.T) {
+	w := &Worktree{}
+	gen := w.FilterBegin(core.LogFilter{Branches: []core.RefName{"main"}}, ReplayedGraph, func() {})
+
+	w.FilterClear()
+	w.FilterAppend(gen, core.LogCommit{SHA: core.SHA(strings.Repeat("a", 40)), ShortSHA: "aaaaaaa"}, nil)
+
+	if n := w.filtered.len(); n != 0 {
+		t.Errorf("rows after a late append = %d, want 0", n)
+	}
+}
+
+func TestAnArrowWithoutACutLineHasNoTarget(t *testing.T) {
+	for _, kind := range []graph.EdgeKind{graph.Down, graph.Up} {
+		target, lines := (&logState{}).arrowEnd(graph.Edge{Kind: kind, Colour: 3})
+		if target != "" || lines != 0 {
+			t.Errorf("arrowEnd(kind %v) = %q, %d, want no target", kind, target, lines)
+		}
 	}
 }

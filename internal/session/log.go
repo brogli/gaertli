@@ -14,35 +14,50 @@ import (
 // streams in.
 const chunkRows = 8192
 
-// segmentRows is how many rows share one segment of text: a log keeps the
-// text of a few segments and reads the others back from git by hash.
+// segmentRows is how many rows share one segment: a log keeps the text of a
+// few segments and reads the others back from git by hash.
 const segmentRows = 1024
 
-// cachedSegments is how many segments of text a log keeps besides the one
+// cachedSegments is how many segments a log keeps besides the one
 // its stream is filling.
 const cachedSegments = 16
 
 // logState is one streamed log: its rows so far, whether the stream has
 // finished and how, and the generation stamping the current stream. Its
-// owner's mutex guards it. Row i is kept across columns: its hash and its
-// lanes, which point into the ends and belows arenas. Only labels and the
-// text segments hold pointers, so the garbage collector skips the rest.
+// owner's mutex guards it. Row i is kept across columns: its hash and, in a
+// view that keeps lanes, its lanes, which point into the ends and belows
+// arenas. Only labels, checkpoints and the segments hold pointers, so the
+// garbage collector skips the rest.
 type logState struct {
-	hashLen int           // bytes per hash: 20 for SHA-1, 32 for SHA-256
-	hashes  chunked[byte] // row i's hash at i*hashLen
-	lanes   chunked[rowLanes]
-	ends    chunked[graph.Edge]
-	belows  chunked[int32]
-	labels  map[int32]rowLabels // only the rows with refs or checkouts
-	cuts    cutTable
-	abbrev  int           // shortest ShortSHA the stream gave: the length text is read back at
-	filling []CommitText  // the text of the segment the stream is filling; append-only
-	texts   []textSegment // most recently used first
-	flat    bool          // rows have no graph: an author-filtered view
-	done    bool
-	err     *core.Error
-	gen     int
+	hashLen     int           // bytes per hash: 20 for SHA-1, 32 for SHA-256
+	hashes      chunked[byte] // row i's hash at i*hashLen
+	kind        GraphKind
+	layout      *graph.Layout // while the stream runs
+	checkpoints [][]byte      // ReplayedGraph: the layout before each segment's first row
+	lanes       chunked[rowLanes]
+	ends        chunked[graph.Edge]
+	belows      chunked[int32]
+	labels      map[int32]rowLabels // only the rows with refs or checkouts
+	cuts        cutTable
+	abbrev      int       // shortest ShortSHA the stream gave: the length text is read back at
+	filling     segment   // the one the stream is filling; append-only
+	segments    []segment // most recently used first
+	done        bool
+	err         *core.Error
+	gen         int
 }
+
+// GraphKind is how a log keeps its graph.
+type GraphKind uint8
+
+const (
+	NoGraph       GraphKind = iota // rows have no graph
+	ReplayedGraph                  // a layout checkpoint per segment, its rows replayed from it
+	KeptLanes                      // every row's lanes
+)
+
+func (k GraphKind) replays() bool    { return k == ReplayedGraph }
+func (k GraphKind) keepsLanes() bool { return k == KeptLanes }
 
 // CommitText is a row's text, which git gives back for its hash.
 type CommitText struct {
@@ -54,9 +69,26 @@ func (t CommitText) applyTo(c *core.LogCommit) {
 	c.ShortSHA, c.Author, c.Subject, c.AuthorAt = t.ShortSHA, t.Author, t.Subject, t.AuthorAt
 }
 
-type textSegment struct {
+// segment is the text of the rows from row index*segmentRows on, at most
+// segmentRows, and in a ReplayedGraph log their graph rows.
+type segment struct {
 	index int
-	rows  []CommitText
+	text  []CommitText
+	graph []graph.Row
+}
+
+// apply sets rows' text, and their graph if seg has it, from seg's rows
+// from from on.
+func (seg segment) apply(rows []core.LogCommit, from int, arrowEnd func(graph.Edge) (core.SHA, int)) {
+	for i := range rows {
+		seg.text[from+i].applyTo(&rows[i])
+	}
+	if seg.graph == nil {
+		return
+	}
+	for i := range rows {
+		rows[i].Graph = graphRow(seg.graph[from+i], arrowEnd)
+	}
 }
 
 // rowLanes is a row's graph.Row: its Ends and Below as offsets into the
@@ -75,51 +107,100 @@ type rowLabels struct {
 }
 
 // restart drops the rows and bumps the generation, so a superseded
-// stream's late add and finish calls are dropped.
-func (s *logState) restart() (gen int) {
+// stream's late add and finish calls are dropped, and begins a log of kind.
+func (s *logState) restart(kind GraphKind) (gen int) {
 	*s = logState{gen: s.gen + 1}
+	s.begin(kind)
 	return s.gen
 }
 
-// add keeps commit, whose SHA must be a valid commit hash, with g as its
-// graph row. It keeps commit's strings as they are: none may be a slice of
-// a larger string.
-func (s *logState) add(gen int, commit core.LogCommit, g graph.Row, cuts []graph.Cut) {
+// begin readies the empty s for a stream of kind.
+func (s *logState) begin(kind GraphKind) {
+	s.kind = kind
+	if kind != NoGraph {
+		s.layout = graph.NewLayout()
+	}
+}
+
+// add keeps commit, whose SHA must be a valid commit hash, laid out with
+// parents. It keeps commit's strings as they are: none may be a slice of a
+// larger string.
+func (s *logState) add(gen int, commit core.LogCommit, parents []string) {
 	if gen != s.gen {
 		return
 	}
+	row := s.len()
+	if s.kind.replays() && row%segmentRows == 0 {
+		s.checkpoints = append(s.checkpoints, s.layout.Checkpoint())
+	}
 	sha := mustSHABytes(string(commit.SHA))
+	var g graph.Row
+	if s.layout != nil {
+		g = s.layout.Next(graph.Commit{SHA: string(commit.SHA), Parents: parents, BranchTip: branchTip(commit.Refs)})
+		s.addCuts(sha, g, s.layout.Cuts())
+	}
+	if len(commit.Refs) > 0 || len(commit.CheckedOutIn) > 0 {
+		if s.labels == nil {
+			s.labels = map[int32]rowLabels{}
+		}
+		s.labels[int32(row)] = rowLabels{refs: commit.Refs, checkedOutIn: commit.CheckedOutIn}
+	}
+	s.addHash(sha.bytes[:sha.len])
+	if s.kind.keepsLanes() {
+		s.addLanes(g)
+	}
+	if s.abbrev == 0 || len(commit.ShortSHA) < s.abbrev {
+		s.abbrev = len(commit.ShortSHA)
+	}
+	s.filling.text = append(s.filling.text, CommitText{
+		ShortSHA: commit.ShortSHA, Author: commit.Author, Subject: commit.Subject, AuthorAt: commit.AuthorAt,
+	})
+	if s.kind.replays() {
+		s.filling.graph = append(s.filling.graph, g)
+	}
+	if len(s.filling.text) == segmentRows {
+		// the stream never evicts: the top of the log stays without a second read
+		if len(s.segments) < cachedSegments {
+			s.segments = append(s.segments, s.filling)
+		}
+		s.filling = segment{index: s.filling.index + 1, text: make([]CommitText, 0, segmentRows)}
+		if s.kind.replays() {
+			s.filling.graph = make([]graph.Row, 0, segmentRows)
+		}
+	}
+}
+
+// addCuts records the cut lines g, sha's row, enters and the ones it cuts.
+func (s *logState) addCuts(sha binarySHA, g graph.Row, cuts []graph.Cut) {
 	if up := slices.IndexFunc(g.Ends, func(e graph.Edge) bool { return e.Kind == graph.Up }); up >= 0 {
 		s.cuts.arrive(sha, g.Ends[up].Colour)
 	}
 	for _, cut := range cuts {
 		s.cuts.add(cut)
 	}
-	if len(commit.Refs) > 0 || len(commit.CheckedOutIn) > 0 {
-		if s.labels == nil {
-			s.labels = map[int32]rowLabels{}
-		}
-		s.labels[int32(s.len())] = rowLabels{refs: commit.Refs, checkedOutIn: commit.CheckedOutIn}
+}
+
+// replay lays out the commits hashes names, with parents and tips, from
+// checkpoint, as the stream laid them out.
+func replay(checkpoint []byte, hashes []string, parents [][]string, tips []bool) []graph.Row {
+	layout, err := graph.RestoreLayout(checkpoint)
+	if err != nil {
+		panic(err) // the stream took it
 	}
-	s.addHash(sha.bytes[:sha.len])
-	s.addLanes(g)
-	if s.abbrev == 0 || len(commit.ShortSHA) < s.abbrev {
-		s.abbrev = len(commit.ShortSHA)
+	rows := make([]graph.Row, len(hashes))
+	for i, sha := range hashes {
+		rows[i] = layout.Next(graph.Commit{SHA: sha, Parents: parents[i], BranchTip: tips[i]})
 	}
-	s.filling = append(s.filling, CommitText{
-		ShortSHA: commit.ShortSHA, Author: commit.Author, Subject: commit.Subject, AuthorAt: commit.AuthorAt,
-	})
-	if len(s.filling) == segmentRows {
-		// the stream never evicts: the top of the log stays without a second read
-		if len(s.texts) < cachedSegments {
-			s.texts = append(s.texts, textSegment{index: s.len()/segmentRows - 1, rows: s.filling})
-		}
-		s.filling = make([]CommitText, 0, segmentRows)
-	}
+	return rows
+}
+
+// branchTip reports whether refs name a local branch.
+func branchTip(refs []core.RefLabel) bool {
+	return slices.ContainsFunc(refs, func(r core.RefLabel) bool { return r.Kind == core.BranchRef })
 }
 
 func (s *logState) addHash(hash []byte) {
-	if s.len() == 0 { // the first row sizes the columns
+	if s.hashLen == 0 { // the first row sizes the columns
 		s.hashLen = len(hash)
 		s.hashes.size = chunkRows * len(hash)
 		s.lanes.size, s.ends.size, s.belows.size = chunkRows, chunkRows, chunkRows
@@ -140,7 +221,7 @@ func (s *logState) addLanes(g graph.Row) {
 		nBelow:   uint8(len(g.Below)),
 		lane:     g.Lane,
 	}
-	if n := s.len(); n > 0 && slices.Equal(s.below(s.lanes.at(n-1)), g.Below) {
+	if n := s.lanes.len(); n > 0 && slices.Equal(s.below(s.lanes.at(n-1)), g.Below) {
 		row.below = s.lanes.at(n - 1).below
 	} else {
 		row.below = uint32(s.belows.add(g.Below...))
@@ -148,46 +229,55 @@ func (s *logState) addLanes(g graph.Row) {
 	s.lanes.add(row)
 }
 
-func (s *logState) len() int { return s.lanes.len() }
+// len is how many rows s keeps.
+func (s *logState) len() int { return s.hashes.len() / max(s.hashLen, 1) }
 
 // finish marks the stream done, reporting false if gen is stale.
 func (s *logState) finish(gen int, err *core.Error) bool {
 	if gen != s.gen {
 		return false
 	}
-	s.done, s.err = true, err
+	s.done, s.err, s.layout = true, err, nil
 	return true
 }
 
-// TextGap is a segment of text a view lacks: Hashes, the segment's
-// commits in row order, name the text Fill takes; Abbrev is the short hash
+// TextGap is a segment a view lacks: Hashes, the segment's commits in row
+// order, name the text and parents Fill takes; Abbrev is the short hash
 // length the log's stream gave.
 type TextGap struct {
-	Hashes []string
-	Abbrev int
-	rows   []core.LogCommit // the view's rows in the segment
-	from   int              // rows[0]'s index in Hashes
-	index  int
-	gen    int
-	mu     *sync.Mutex // guards log
-	log    *logState
+	Hashes     []string
+	Abbrev     int
+	rows       []core.LogCommit // the view's rows in the segment
+	from       int              // rows[0]'s index in Hashes
+	index      int
+	gen        int
+	checkpoint []byte // the layout before the segment; nil unless the log replays its graph
+	tips       []bool // whether each of Hashes is a branch tip
+	// resolves arrows in the view's generation, under mu: a restart replaces
+	// the log's state, so the cut table and hashes it reads stay as they were
+	arrowEnd func(graph.Edge) (core.SHA, int)
+	mu       *sync.Mutex // guards log
+	log      *logState
 }
 
-// Fill sets the view's rows' text from text, the text of Hashes, and keeps
-// it in the log unless the log has restarted since the view: the view's
-// rows stay of its generation either way.
-func (g TextGap) Fill(text []CommitText) {
-	for i := range g.rows {
-		text[g.from+i].applyTo(&g.rows[i])
+// Fill sets the view's rows' text from text, the text of Hashes, and in a
+// ReplayedGraph log their graph, laid out from parents, the parents of
+// Hashes. It keeps the segment in the log unless the log has restarted
+// since the view: the view's rows stay of its generation either way.
+func (g TextGap) Fill(text []CommitText, parents [][]string) {
+	seg := segment{index: g.index, text: text}
+	if g.checkpoint != nil {
+		seg.graph = replay(g.checkpoint, g.Hashes, parents, g.tips)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.log.keepText(g.gen, g.index, text)
+	seg.apply(g.rows, g.from, g.arrowEnd)
+	g.log.keep(g.gen, seg)
 }
 
 // view is the stream's state with rows [from, to), clamped to [0,
-// s.len()), their text filled in where s keeps it, and the gaps where it
-// does not; mu is the owner's mutex.
+// s.len()), their text and graph filled in where s keeps them, and the gaps
+// where it does not; mu is the owner's mutex.
 func (s *logState) view(mu *sync.Mutex, from, to int) (LogView, []TextGap) {
 	loaded := s.len()
 	from = min(max(from, 0), loaded)
@@ -202,43 +292,58 @@ func (s *logState) view(mu *sync.Mutex, from, to int) (LogView, []TextGap) {
 		segStart, segEnd := index*segmentRows, (index+1)*segmentRows
 		end := min(segEnd, to)
 		segRows := rows[start-from : end-from]
-		if text := s.text(index); text != nil {
-			for i := range segRows {
-				text[start-segStart+i].applyTo(&segRows[i])
-			}
+		if seg, ok := s.segment(index); ok {
+			seg.apply(segRows, start-segStart, s.arrowEnd)
 		} else {
-			gaps = append(gaps, TextGap{
-				Hashes: s.shas(segStart, min(segEnd, loaded)), Abbrev: s.abbrev, rows: segRows, from: start - segStart,
-				index: index, gen: s.gen, mu: mu, log: s,
-			})
+			gaps = append(gaps, s.gap(mu, index, segRows, start-segStart))
 		}
 		start = end
 	}
 	return LogView{Rows: rows, Loaded: loaded, Done: s.done, Generation: s.gen, Err: s.err}, gaps
 }
 
-// text is segment index's text if s keeps it, nil if not.
-func (s *logState) text(index int) []CommitText {
-	if index == s.len()/segmentRows {
-		return s.filling
+// gap is segment index, which s does not keep, for the view's rows in it
+// from from on.
+func (s *logState) gap(mu *sync.Mutex, index int, rows []core.LogCommit, from int) TextGap {
+	segStart := index * segmentRows
+	hashes := s.shas(segStart, min(segStart+segmentRows, s.len()))
+	arrows := &logState{hashLen: s.hashLen, hashes: s.hashes, cuts: s.cuts}
+	g := TextGap{
+		Hashes: hashes, Abbrev: s.abbrev, rows: rows, from: from,
+		index: index, gen: s.gen, arrowEnd: arrows.arrowEnd, mu: mu, log: s,
 	}
-	i := slices.IndexFunc(s.texts, func(t textSegment) bool { return t.index == index })
-	if i < 0 {
-		return nil
+	if s.kind.replays() {
+		g.checkpoint = s.checkpoints[index]
+		g.tips = make([]bool, len(hashes))
+		for i := range hashes {
+			g.tips[i] = branchTip(s.labels[int32(segStart+i)].refs)
+		}
 	}
-	seg := s.texts[i]
-	copy(s.texts[1:i+1], s.texts[:i]) // most recently used first
-	s.texts[0] = seg
-	return seg.rows
+	return g
 }
 
-// keepText keeps text as segment index's, evicting the least recently used
-// segment if s keeps cachedSegments already; a no-op if gen is stale.
-func (s *logState) keepText(gen, index int, text []CommitText) {
-	if gen != s.gen || slices.ContainsFunc(s.texts, func(t textSegment) bool { return t.index == index }) {
+// segment is segment index if s keeps it.
+func (s *logState) segment(index int) (segment, bool) {
+	if index == s.filling.index {
+		return s.filling, true
+	}
+	i := slices.IndexFunc(s.segments, func(seg segment) bool { return seg.index == index })
+	if i < 0 {
+		return segment{}, false
+	}
+	seg := s.segments[i]
+	copy(s.segments[1:i+1], s.segments[:i]) // most recently used first
+	s.segments[0] = seg
+	return seg, true
+}
+
+// keep keeps seg, evicting the least recently used segment if s keeps
+// cachedSegments already; a no-op if gen is stale.
+func (s *logState) keep(gen int, seg segment) {
+	if gen != s.gen || slices.ContainsFunc(s.segments, func(kept segment) bool { return kept.index == seg.index }) {
 		return
 	}
-	s.texts = slices.Insert(s.texts[:min(len(s.texts), cachedSegments-1)], 0, textSegment{index: index, rows: text})
+	s.segments = slices.Insert(s.segments[:min(len(s.segments), cachedSegments-1)], 0, seg)
 }
 
 // shas is the hashes of rows [from, to) in hex.
@@ -270,11 +375,11 @@ func (s *logState) indicesOf(shas map[core.SHA]bool) (indices []int, generation 
 	return indices, s.gen
 }
 
-// commit expands row i but its text, its arrows named by arrowEnd; a flat
-// view's rows get no graph.
+// commit expands row i but its text; its graph only if s keeps lanes, its
+// arrows named by arrowEnd.
 func (s *logState) commit(i int) core.LogCommit {
 	c := core.LogCommit{SHA: s.sha(i)}
-	if !s.flat {
+	if s.kind.keepsLanes() {
 		c.Graph = graphRow(s.graph(i), s.arrowEnd)
 	}
 	if l, ok := s.labels[int32(i)]; ok {
@@ -370,7 +475,10 @@ func graphRow(row graph.Row, arrowEnd func(graph.Edge) (core.SHA, int)) core.Gra
 // parent, or for an Up arrow the nearest child its cut lines leave and how
 // many they are.
 func (s *logState) arrowEnd(e graph.Edge) (target core.SHA, lines int) {
-	line := s.cuts.lines[e.Colour]
+	line, ok := s.cuts.lines[e.Colour]
+	if !ok { // parents read back by hash laid out a line the stream did not
+		return "", 0
+	}
 	if e.Kind == graph.Down {
 		p := s.cuts.parents[line.parent]
 		return hexSHA(p.bytes[:p.len]), 0
