@@ -51,20 +51,18 @@ end-to-end suites cannot see: the real webview and the packaged app.
 
 ## Manual checklist
 
-Checks with no automated test, by area. Before a release, run the areas it changed, on each platform
-a row names. `tools/trace` accepts the IDs listed here without an automated test.
+Only what no automated check can see: native windows, a real WSL distro, an installed package. What
+a test or the CI proves is not repeated here. Before a release, run the areas it changed.
 
-### Repos and windows
+### Windows and terminals
 
-| ID                 | Check                                                                                                                                                                                       | Platform            |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| FR-REPO-01         | "Open folder…" shows the native dialog; the picked folder opens.                                                                                                                            | Windows, Linux      |
-| FR-REPO-02         | Quit and relaunch: recent repos and open windows are restored.                                                                                                                              | Windows, Linux      |
-| FR-REPO-04         | Edit a file in the editor, commit in a terminal: the window updates in time, and at once on focus.                                                                                          | Windows, Linux      |
-| FR-REPO-06         | `gaertli <path>`, `gaertli .` and `gaertli` from cmd, PowerShell, Linux and WSL open or focus the right window and return at once. In WSL also `gaertli /mnt/c/<repo>` and `gaertli.exe .`. | Windows, WSL, Linux |
-| FR-WT-05           | Pick another worktree in the picker: the window switches in place. Switching back shows fresh state.                                                                                        | Windows, Linux      |
-| FR-WT-08, FR-WT-09 | Opening a worktree that has a window focuses it. Titles show worktree and branch.                                                                                                           | all                 |
-| FR-WT-11           | Two repos in two windows work at the same time.                                                                                                                                             | Windows, Linux      |
+| ID                           | Check                                                                                                                                   | Platform            |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| FR-REPO-01                   | "Open folder…" shows the native dialog; the picked folder opens.                                                                        | Windows, Linux      |
+| FR-REPO-06                   | `gaertli <path>`, `gaertli .` and `gaertli` from cmd, PowerShell, Linux and WSL open or focus the right window and return at once.      | Windows, WSL, Linux |
+| FR-WT-08, FR-WT-09, FR-WT-11 | "Open in new window" for a worktree that has a window focuses it. Windows of two repos work side by side; their titles tell them apart. | Windows, Linux      |
+| FR-DIFF-12                   | The diff window reopens at its last size, also after being maximised.                                                                   | Windows, Linux      |
+| FR-DIFF-08, FR-CONF-05       | No overlay scrollbar hides a diff's last line or a merge-editor action.                                                                 | Linux               |
 
 ### WSL
 
@@ -74,39 +72,17 @@ a row names. `tools/trace` accepts the IDs listed here without an automated test
 | FR-REPO-07             | Folders under `\\wsl.localhost\<distro>\` and `\\wsl$\<distro>\` open on the WSL core, Windows folders locally. Recent repos show their distro, and say when it is gone. | Windows  |
 | QA-PORT-02, QA-REL-03  | With a job running and a commit message typed, run `wsl --shutdown`, then act: the window reloads, the jobs menu is idle, the message is kept.                           | Windows  |
 
-### Editor
+### Install and packaging
 
-| ID                           | Check                                                                                                                                              | Platform |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| FR-WT-04, FR-ED-01, FR-ED-02 | With a preset and a custom command, "Open in editor" opens the right folder or file from every place that offers it, for a Windows and a WSL repo. | all      |
-| FR-UX-01, FR-ED-06           | Editor command not on PATH: "Open in editor" shows a notice naming it; the diff stays. A file-list error's banner stays in view in a long list.    |          |
-
-### Diff window
-
-| ID                                           | Check                                                                                                                                                                        | Platform       |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| FR-CMP-01, FR-CMP-02, FR-DIFF-07, FR-DIFF-13 | Compare two commits, double-click a file: the diff window opens with file list and diff. Stepping through changes and files works; Escape closes it; another file reuses it. | Windows, Linux |
-| FR-DIFF-08                                   | Side by side, long lines: scrolling sideways moves both sides, the longer one past the shorter one's end. Linux: the overlay scrollbar hides no last line.                   |                |
-| FR-DIFF-09                                   | Both splitters keep their place across a mode switch, reopening the window and a relaunch.                                                                                   |                |
-| FR-DIFF-10                                   | List/tree toggled in the diff window shows in the commit detail view too.                                                                                                    |                |
-| FR-DIFF-11                                   | Every theme, both modes: added and removed lines stand out and read well.                                                                                                    |                |
-| FR-DIFF-12                                   | Resize, close, reopen three times: same size. Maximise, close, reopen: the earlier size.                                                                                     |                |
-
-### Merge editor
-
-| ID                                                                                                                     | Check                                                                                                                                                                                                                                                                                                                                            | Platform |
-| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
-| FR-CONF-02, FR-CONF-05, FR-CONF-06, FR-CONF-09, FR-CONF-10, FR-CONF-11, FR-CONF-13, FR-CONF-14, FR-CONF-15, FR-CONF-17 | Merge and rebase, long conflicted file: the editor opens by itself and from "Resolve conflicts". Panes stay aligned; no scrollbar hides an action; changed, added and conflicting lines differ in colour. Take sides, apply non-conflicting changes, edit by hand and mark done, save and mark resolved. Closing keeps the edits without asking. | all      |
-
-### Look and feel
-
-| ID        | Check                                                                                                                   | Platform       |
-| --------- | ----------------------------------------------------------------------------------------------------------------------- | -------------- |
-| FR-UX-18  | Same UI font on Windows and Linux. An error notice is red, top right, in light and dark.                                | Windows, Linux |
-| FR-UX-10  | With a non-US system date format, hovering a log date shows that format.                                                |                |
-| FR-UX-20  | Dragging any divider selects no text and keeps an existing selection.                                                   |                |
-| QA-USE-01 | Commit (Ctrl+K), pull (Ctrl+T), push (Ctrl+Shift+K) and "Compare with working tree" are where an IDE user expects them. | all            |
-| QA-USE-02 | Editor presets, ignore-whitespace and the theme picker are at most two steps from the main window.                      | all            |
+| ID               | Check                                                                                                                                                                                                                                                                            | Platform       |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| DIST-04          | Installer as a normal user: no admin prompt, Start menu entry, no desktop icon, listed among installed apps. A PATH over 1,024 characters with a `%VAR%` entry gains `<install>\bin` once and stays REG_EXPAND_SZ. Uninstall removes the app and that entry, keeps the settings. | Windows        |
+| DIST-04, DIST-11 | Silent install (`/S`) and uninstall (`uninstall.exe /S`) work without a window. While the app runs, both exit with 32 and change nothing (uninstall: `/S _?=<install>`).                                                                                                         | Windows        |
+| DIST-01, DIST-05 | Fresh machine with git and the webview runtime: the unpacked zip or tar.gz starts; PATH unchanged.                                                                                                                                                                               | Windows, Linux |
+| DIST-01          | Fresh machine with git: the `.deb` or `.rpm` pulls in GTK4 and WebKitGTK, and `gaertli` runs from `PATH`.                                                                                                                                                                        | Linux          |
+| DIST-08          | Without WebView2 or WebKitGTK the failure names the cause (Linux: in the terminal). Without git, the app says so at start.                                                                                                                                                       | Windows, Linux |
+| DIST-06          | Ubuntu with restricted user namespaces: `aa-status` lists `gaertli` after the `.deb` install and the app shows a repo. The Nix shell warns on 24.04 until the `nix-bwrap` profile from CONTRIBUTING.md is installed.                                                             | Linux          |
+| DIST-07          | The plant icon shows in the app menu, the dock or taskbar and Alt+Tab; on Windows also on the installer and the portable exe.                                                                                                                                                    | Windows, Linux |
 
 ### Performance
 
@@ -114,29 +90,3 @@ a row names. `tools/trace` accepts the IDs listed here without an automated test
 | ---------- | ------------------------------------------------------------ | -------------- |
 | QA-PERF-01 | A fresh launch shows a usable window within 2 s (stopwatch). | Windows, Linux |
 | QA-PERF-03 | Scrolling the 100k-commit log never freezes visibly.         | Windows, Linux |
-
-### Install and packaging
-
-| ID                           | Check                                                                                                                                                                                                                                                                            | Platform       |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| DIST-04                      | Installer as a normal user: no admin prompt, Start menu entry, no desktop icon, listed among installed apps. A PATH over 1,024 characters with a `%VAR%` entry gains `<install>\bin` once and stays REG_EXPAND_SZ. Uninstall removes the app and that entry, keeps the settings. | Windows        |
-| DIST-04, DIST-11             | Silent install (`/S`) and uninstall (`uninstall.exe /S`) work without a window. While the app runs, both exit with 32 and change nothing (uninstall: `/S _?=<install>`); the interactive installer asks to close Gärtli.                                                         | Windows        |
-| DIST-05                      | The unpacked zip's `gaertli.exe` starts; PATH unchanged. With its `bin` folder on PATH, the FR-REPO-06 checks pass.                                                                                                                                                              | Windows        |
-| DIST-08                      | Without WebView2, Windows shows a message naming it. Without WebKitGTK, the failure shows in the terminal.                                                                                                                                                                       | Windows, Linux |
-| DIST-01, DIST-08             | Fresh machine with only git and the webview runtime: the release zip or tar.gz starts.                                                                                                                                                                                           | Windows, Linux |
-| DIST-01, DIST-08, FR-REPO-06 | Fresh machine with git: the `.deb` or `.rpm` pulls in GTK4 and WebKitGTK, and `gaertli` runs from `PATH`. Without git, the app says so at start.                                                                                                                                 | Linux          |
-| DIST-06                      | Ubuntu with `kernel.apparmor_restrict_unprivileged_userns` = 1, `.deb` installed: `aa-status` lists `gaertli` and the app shows a repo. With the profile unloaded on 24.04 it aborts with `bwrap: setting up uid map: Permission denied`.                                        | Linux          |
-| DIST-06                      | Nix shell on Ubuntu 25.04 or later: no warning, the built app starts. On 24.04: one warning naming CONTRIBUTING.md, none with its `nix-bwrap` profile installed.                                                                                                                 | Linux          |
-| DIST-07                      | GNOME, `.deb` or `.rpm`: the plant icon shows in the app menu, the dock and Alt+Tab.                                                                                                                                                                                             | Linux          |
-| DIST-07                      | The plant icon shows on the installer, the Start menu entry, the taskbar, Alt+Tab, and on the portable `gaertli.exe`.                                                                                                                                                            | Windows        |
-
-### Release
-
-| ID                                | Check                                                                                                                                                                                                                                                                                                                                                     | Platform       |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| DIST-02, DIST-03, DIST-09         | The release candidate workflow refuses a commit CI has not passed, another branch and a published version. Its draft `vX.Y.Z` targets the built commit and holds every download with the version in its name, `THIRD-PARTY-NOTICES.txt` and matching `SHA256SUMS`; its notes list the merged PRs. The tag appears only on Publish; older drafts are gone. | —              |
-| QA-PORT-01, QA-COMP-03, QA-MNT-03 | The release commit's CI is green: Windows and Linux jobs, every check step offline after the install step.                                                                                                                                                                                                                                                | —              |
-| QA-PORT-03                        | No feature exists on only one of Windows and Linux, the documented WSL and macOS exceptions aside.                                                                                                                                                                                                                                                        | Windows, Linux |
-| QA-PORT-04                        | The release holds no macOS build; the README's macOS build steps name tasks that exist.                                                                                                                                                                                                                                                                   | —              |
-| OSS-02, OSS-03                    | The README covers install, first start, editor setup and known limits. Its build-from-source steps alone give an app that starts.                                                                                                                                                                                                                         | —              |
-| QA-MNT-01                         | Every behaviour is a requirement before it is built; no tool checks this.                                                                                                                                                                                                                                                                                 | —              |
