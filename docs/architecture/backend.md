@@ -120,9 +120,10 @@ flowchart LR
 
 - **Git state.** Per-worktree files live inside the common git dir, so one watch covers a repo's
   worktrees. The slow poll covers missed events and file systems without notifications.
-- **Working-tree files** are not watched. The poll slows down while status itself is slow. It
-  compares the status output plus the size and modification time of every listed file, since a
-  further edit to a listed file leaves the status output unchanged.
+- **Working-tree files** are not watched. The poll pauses four times as long as its last status run
+  took, between one and ten seconds, so a slow status runs about a fifth of the time. It compares
+  the status output plus the size and modification time of every listed file, since a further edit
+  to a listed file leaves the status output unchanged.
 - The app's own writes trigger the watcher too; debounce plus reload-after-write makes that
   harmless.
 
