@@ -26,8 +26,9 @@ opinionated directions were given, expect some heavy AI slop.
 
 ## Install (yes, there's an exe)
 
-Download from the project's GitHub Releases page. `SHA256SUMS` there verifies the download. There is
-no auto-update. Installing a newer version over the old one keeps your settings.
+Download from the project's GitHub Releases page. `SHA256SUMS` there verifies the download, and
+`gh attestation verify <file> -R brogli/gaertli` proves the release pipeline built it from this
+repo. There is no auto-update. Installing a newer version over the old one keeps your settings.
 
 - **Windows, installer** (recommended): run `gaertli-<version>-windows-amd64-setup.exe`. No
   administrator rights needed. It installs under your user profile, adds a Start menu entry, and
