@@ -12,5 +12,5 @@ var (
 	DebounceInterval     = 300 * time.Millisecond
 	FallbackPollInterval = 5 * time.Second // insurance only, not the primary path
 	PollInterval         = 1 * time.Second
-	MaxPollInterval      = 10 * time.Second // backoff cap
+	MaxPollInterval      = 10 * time.Second // longest pause after a slow status
 )

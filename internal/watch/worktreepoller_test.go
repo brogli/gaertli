@@ -68,37 +68,43 @@ func TestWorktreePollerSeesAFurtherEditToAnAlreadyChangedFile(t *testing.T) {
 	}
 }
 
-func TestWorktreePollerBacksOffAfterASlowPollThenResets(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		var slowOnce sync.Once
-		var mu sync.Mutex
-		var polls []time.Time
-		runner := git.Runner{Git: nonexistentGit, Log: func(git.Entry) {
-			slowOnce.Do(func() { time.Sleep(2 * PollInterval) })
-			mu.Lock()
-			polls = append(polls, time.Now())
-			mu.Unlock()
-		}}
-		p := NewWorktreePoller(runner, t.TempDir(), func(core.ChangeScope) {})
+func TestWorktreePollerPausesFourTimesAsLongAsTheLastPollTook(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		took, wantPause time.Duration
+	}{
+		{"a fast poll", PollInterval / 10, PollInterval},
+		{"a slow poll", 2 * PollInterval, 8 * PollInterval},
+		{"a poll slower than the longest pause", MaxPollInterval, MaxPollInterval},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var slowOnce sync.Once
+				var mu sync.Mutex
+				var starts []time.Time
+				runner := git.Runner{Git: nonexistentGit, Log: func(git.Entry) {
+					mu.Lock()
+					starts = append(starts, time.Now())
+					mu.Unlock()
+					slowOnce.Do(func() { time.Sleep(tc.took) })
+				}}
+				p := NewWorktreePoller(runner, t.TempDir(), func(core.ChangeScope) {})
 
-		p.Focus() // poll #1: slow, the baseline
-		defer p.Close()
-		time.Sleep(3*PollInterval + PollInterval/2)
+				go p.Focus()
+				defer p.Close()
+				time.Sleep(tc.took + tc.wantPause + PollInterval/2)
 
-		mu.Lock()
-		defer mu.Unlock()
-		if len(polls) < 3 {
-			t.Fatalf("only %d polls observed in time, want at least 3", len(polls))
-		}
-		afterSlow := polls[1].Sub(polls[0])
-		afterFast := polls[2].Sub(polls[1])
-		if afterSlow < PollInterval*3/2 {
-			t.Errorf("gap after the slow poll = %v, want roughly doubled (> %v)", afterSlow, PollInterval*3/2)
-		}
-		if afterFast > PollInterval*3/2 {
-			t.Errorf("gap after the fast poll = %v, want back to ~%v", afterFast, PollInterval)
-		}
-	})
+				mu.Lock()
+				defer mu.Unlock()
+				if len(starts) < 2 {
+					t.Fatalf("polls started = %d, want a second one", len(starts))
+				}
+				if pause := starts[1].Sub(starts[0]) - tc.took; pause != tc.wantPause {
+					t.Errorf("pause after a poll of %v = %v, want %v", tc.took, pause, tc.wantPause)
+				}
+			})
+		})
+	}
 }
 
 // A test's Cleanup restores PollInterval while a poller it built may still

@@ -19,6 +19,10 @@ import (
 // list read the same records.
 var StatusArgs = []string{"status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"}
 
+// pauseFactor is the pause after a poll in multiples of the poll's duration:
+// a slow status runs about a fifth of the time.
+const pauseFactor = 4
+
 // WorktreePoller polls one worktree's git status while its window has
 // focus. It compares the status output plus the size and modification time
 // of every file whose working-tree side is changed: a further edit to a
@@ -35,7 +39,6 @@ type WorktreePoller struct {
 	mu       sync.Mutex
 	closed   bool
 	focused  bool
-	interval time.Duration
 	baseline []byte
 	haveBase bool
 	timer    *time.Timer
@@ -44,7 +47,7 @@ type WorktreePoller struct {
 // NewWorktreePoller builds a poller for dir that polls at the PollInterval
 // of this moment, unfocused until Focus is called.
 func NewWorktreePoller(runner git.Runner, dir string, onChange func(core.ChangeScope)) *WorktreePoller {
-	return &WorktreePoller{runner: runner, dir: dir, onChange: onChange, baseInterval: PollInterval, interval: PollInterval}
+	return &WorktreePoller{runner: runner, dir: dir, onChange: onChange, baseInterval: PollInterval}
 }
 
 // Focus runs one immediate CheckNow and starts the poll timer.
@@ -57,7 +60,6 @@ func (p *WorktreePoller) Focus() {
 		return
 	}
 	p.focused = true
-	p.interval = p.baseInterval
 	p.mu.Unlock()
 
 	p.tick()
@@ -74,22 +76,18 @@ func (p *WorktreePoller) Blur() {
 	}
 }
 
-// tick runs a poll, backs off while status is slow, and schedules the next
-// poll while focused.
+// tick runs a poll and, while focused, schedules the next one after a pause
+// of pauseFactor times the poll's duration, within the poller's interval
+// and MaxPollInterval.
 func (p *WorktreePoller) tick() {
 	start := time.Now()
 	p.CheckNow()
-	elapsed := time.Since(start)
+	pause := min(max(p.baseInterval, pauseFactor*time.Since(start)), MaxPollInterval)
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if elapsed > p.interval {
-		p.interval = min(p.interval*2, MaxPollInterval)
-	} else {
-		p.interval = p.baseInterval
-	}
 	if p.focused {
-		p.timer = time.AfterFunc(p.interval, p.tick)
+		p.timer = time.AfterFunc(pause, p.tick)
 	}
 }
 
