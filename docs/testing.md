@@ -25,14 +25,29 @@ Tests are the proof that a requirement holds (QA-MNT-01, QA-MNT-02).
   server mode on scratch repos, for an outside change reaching the UI and one flow per family of
   repo-changing actions.
 - **Performance on demand**, on a generated 100k-commit repo (QA-PERF).
-- **By hand** only what needs real windows, a real WSL distro or human judgement: the checklist
-  below, run per platform before a release.
+- **By hand** only what needs real windows, a real WSL distro or human judgement: the smoke test
+  below before a risky merge, the checklist below before a release.
 
 ## CI
 
 Every pull request runs all of the automated levels above; `docs/ci.md` says which job runs which
 and how to reproduce one. Pushes other than to `main` start no run, since `task ci` runs before each
 commit.
+
+## Smoke test
+
+Five minutes on the built app, on Windows and on Linux. Run it before merging a change to the
+windows, the webview, the build or a dependency, and on every release candidate. It covers what the
+end-to-end suites cannot see: the real webview and the packaged app.
+
+1. Start the app: the last repo opens and its log shows.
+2. Double-click a changed file: the diff window opens and shows the diff.
+3. Preview a changed markdown file that has a mermaid block: changes are marked and the diagram is
+   drawn.
+4. Edit a file, stage it, commit: the log shows the commit.
+5. Fetch: the jobs menu shows it finish.
+6. Windows: open a WSL repo: its log shows.
+7. Quit and relaunch: the windows come back.
 
 ## Manual checklist
 
