@@ -45,8 +45,8 @@ importers:
         specifier: 1.4.1
         version: 1.4.1
       '@openvue/openicons':
-        specifier: 1.3.0
-        version: 1.3.0
+        specifier: 1.4.0
+        version: 1.4.0
       '@vueuse/core':
         specifier: 15.1.0
         version: 15.1.0(vue@3.5.47(typescript@5.9.3))
@@ -815,8 +815,8 @@ packages:
     resolution: {integrity: sha512-RS/nwxtGaJqKI9k6efPFv9mSEZPwQaEY2ZiXT9/1V1XgwqT0VVT4jg+d3Qct7AGUGS7FRm8ExvGHqEiPNzZkPA==}
     engines: {node: '>=12.11.0'}
 
-  '@openvue/openicons@1.3.0':
-    resolution: {integrity: sha512-qoMvJVBRPzPloJwQR9bIyIMrZNuOn2DKEN89MRlX2erFZafvphPiKxMbJj4SA6LKp26ki7cv67IYiQpp0jfXwQ==}
+  '@openvue/openicons@1.4.0':
+    resolution: {integrity: sha512-Bjh9VV3E2wc6K5Tbl/ivkL0Z1SBxU8Xs956s+BrminjWSziXe51nj7c+v/DiA3jNv28XiAeSGDyIgEsUSV2xHA==}
 
   '@oxc-project/types@0.160.0':
     resolution: {integrity: sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA==}
@@ -3998,7 +3998,7 @@ snapshots:
     transitivePeerDependencies:
       - vue
 
-  '@openvue/openicons@1.3.0': {}
+  '@openvue/openicons@1.4.0': {}
 
   '@oxc-project/types@0.160.0': {}
 
