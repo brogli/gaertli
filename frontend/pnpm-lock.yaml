@@ -42,8 +42,8 @@ importers:
         specifier: 1.0.0
         version: 1.0.0
       '@openuxkit/themes':
-        specifier: 1.3.1
-        version: 1.3.1
+        specifier: 1.4.1
+        version: 1.4.1
       '@openvue/openicons':
         specifier: 1.3.0
         version: 1.3.0
@@ -798,8 +798,8 @@ packages:
   '@openuxkit/styles@1.1.0':
     resolution: {integrity: sha512-DohE7jvtnTeapfFjqL0RmX63JmKfv1YbL4V2LFTruNXkdK+GfhtvkyUM/1pCrcmjWyflGfZhW5z8LJzUkzwLDQ==}
 
-  '@openuxkit/themes@1.3.1':
-    resolution: {integrity: sha512-gMmaLaCasfWdNzwNCjSWuB69OJ2HzuVII9dSsH/gmXkRpnszOCDTwOiMBHu8hMnysdmh6EYBg7VMd6pGc6BnrQ==}
+  '@openuxkit/themes@1.4.1':
+    resolution: {integrity: sha512-9/HRop2uYYDUABMiXhI/czj7cr8IUidXnCE6wAB1WBGhYhYWcieddtN/U0swnJbUgl8EKKGzwRMpJDFUiuXLGQ==}
 
   '@openuxkit/utils@1.0.1':
     resolution: {integrity: sha512-AwHDW1UIQ9tBE/liNELlg3m3aGZSCKxL848XbgICbLV9UQ+Nv/uv+E0amQ8H/gyoOYTTNKF7qFhxtKZTlOub1A==}
@@ -3978,7 +3978,7 @@ snapshots:
     dependencies:
       '@openuxkit/styled': 1.0.0
 
-  '@openuxkit/themes@1.3.1':
+  '@openuxkit/themes@1.4.1':
     dependencies:
       '@openuxkit/styled': 1.0.0
 
