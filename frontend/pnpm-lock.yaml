@@ -27,8 +27,8 @@ importers:
         specifier: 6.7.6
         version: 6.7.6
       '@codemirror/view':
-        specifier: 6.44.2
-        version: 6.44.2
+        specifier: 6.44.3
+        version: 6.44.3
       '@fontsource-variable/inter':
         specifier: 5.3.1
         version: 5.3.1
@@ -315,8 +315,8 @@ packages:
   '@codemirror/streamparser@6.0.0':
     resolution: {integrity: sha512-JTFPF6xrfjt0mnfGPgzcLiMwYmvIyNaoizp8BYzv8FE8KrT6GBGDZ190rtt+O7Wke3gG/MFHyiY9YGNeimof4w==}
 
-  '@codemirror/view@6.44.2':
-    resolution: {integrity: sha512-7yxTh7+iCbxIV9QCJAVlkYjWV/TCHD0zmLIaIR3NOb47YpCWwVUuFUnHwkRC3z+8cXNgeJzrCy4QtlR3fVt5kg==}
+  '@codemirror/view@6.44.3':
+    resolution: {integrity: sha512-mPhbIjcKO7ZM87ewSWnpQzatJgteDP9MQ8SFUtn0rluXiCPPot18Cu1PNlcrg+Ckt0+1uO2L0/2HqTC0eboi+g==}
 
   '@csstools/css-calc@3.4.4':
     resolution: {integrity: sha512-Jwo1Z8DUsZ8xVOLBdLMfhjJFvWD6pqaUTlBNQZ+qIB2i9g7yG8kd/UBJj2c9J9Twr+u87cjy9BjkmfvMbyOk3Q==}
@@ -3267,14 +3267,14 @@ snapshots:
     dependencies:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.2
+      '@codemirror/view': 6.44.3
       '@lezer/common': 1.5.7
 
   '@codemirror/commands@6.11.2':
     dependencies:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.2
+      '@codemirror/view': 6.44.3
       '@lezer/common': 1.5.7
 
   '@codemirror/lang-angular@0.1.4':
@@ -3314,7 +3314,7 @@ snapshots:
       '@codemirror/lang-javascript': 6.2.5
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.2
+      '@codemirror/view': 6.44.3
       '@lezer/common': 1.5.7
       '@lezer/css': 1.3.9
       '@lezer/html': 1.3.13
@@ -3330,7 +3330,7 @@ snapshots:
       '@codemirror/language': 6.13.1
       '@codemirror/lint': 6.9.8
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.2
+      '@codemirror/view': 6.44.3
       '@lezer/common': 1.5.7
       '@lezer/javascript': 1.5.7
 
@@ -3340,7 +3340,7 @@ snapshots:
       '@codemirror/lang-html': 6.4.12
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.2
+      '@codemirror/view': 6.44.3
       '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.13
@@ -3364,7 +3364,7 @@ snapshots:
       '@codemirror/lang-html': 6.4.12
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.2
+      '@codemirror/view': 6.44.3
       '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.13
@@ -3375,7 +3375,7 @@ snapshots:
       '@codemirror/lang-html': 6.4.12
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.2
+      '@codemirror/view': 6.44.3
       '@lezer/common': 1.5.7
       '@lezer/markdown': 1.8.3
 
@@ -3438,7 +3438,7 @@ snapshots:
       '@codemirror/autocomplete': 6.20.4
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.2
+      '@codemirror/view': 6.44.3
       '@lezer/common': 1.5.7
       '@lezer/xml': 1.0.6
 
@@ -3482,7 +3482,7 @@ snapshots:
     dependencies:
       '@codemirror/state': 6.7.6
       '@codemirror/streamparser': 6.0.0
-      '@codemirror/view': 6.44.2
+      '@codemirror/view': 6.44.3
       '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.13
@@ -3495,21 +3495,21 @@ snapshots:
   '@codemirror/lint@6.9.8':
     dependencies:
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.2
+      '@codemirror/view': 6.44.3
       crelt: 1.0.7
 
   '@codemirror/merge@6.13.0':
     dependencies:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.2
+      '@codemirror/view': 6.44.3
       '@lezer/highlight': 1.2.5
       style-mod: 4.1.5
 
   '@codemirror/search@6.7.3':
     dependencies:
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.2
+      '@codemirror/view': 6.44.3
       crelt: 1.0.7
 
   '@codemirror/state@6.7.6':
@@ -3518,7 +3518,7 @@ snapshots:
 
   '@codemirror/streamparser@6.0.0': {}
 
-  '@codemirror/view@6.44.2':
+  '@codemirror/view@6.44.3':
     dependencies:
       '@codemirror/state': 6.7.6
       crelt: 1.0.7
