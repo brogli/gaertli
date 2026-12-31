@@ -32,7 +32,7 @@
     "@openuxkit/themes": "1.4.1",
     "@openvue/openicons": "1.4.0",
     "@vueuse/core": "15.1.0",
-    "@wailsio/runtime": "3.1.0",
+    "@wailsio/runtime": "3.2.0",
     "dompurify": "3.5.0",
     "markdown-it": "15.2.1",
     "mermaid": "12.4.1",
